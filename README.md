@@ -57,6 +57,31 @@ Testovi baze zahtevaju pokrenut Postgres (`docker compose up -d --wait`). Korist
 `<POSTGRES_DB>_test` koju sami naprave i migriraju, pa razvojni podaci ostaju netaknuti.
 Ako baza nije dostupna, testovi padaju sa porukom (ne preskaču se).
 
+## AI agent (faza 2)
+
+Agent je MCP klijent (`app/agent/`) koji razgovara sa lokalnim modelom i poziva alate MCP servera
+(`app/mcp/`). Model radi preko OpenAI-kompatibilnog API-ja, pa se menja samo `LLM_*` u `.env`.
+
+```bash
+# Ollama (nativno na Windows-u), npr. model za 4 GB VRAM:
+ollama pull qwen3.5:4b
+# Preporuka: OLLAMA_CONTEXT_LENGTH=8192 (podrazumevanih 4096 je premalo uz 12 alata)
+
+cd api
+uv run python -m app.agent.cli                  # razgovor u terminalu (razvojna baza + seed)
+uv run python -m app.mcp                        # MCP server (stdio) za Claude Code / MCP Inspector
+uv run python -m app.mcp --http --port 8001     # ili streamable HTTP na /mcp
+uv run python -m evals.run --model qwen3.5:4b   # eval skup (~20 scenarija), rezultati u evals/results/
+uv run python -m evals.run --only book_combo,cancel_with_token --repeat 3
+```
+
+Evali koriste zasebnu bazu `<POSTGRES_DB>_eval` i zamrznut sat (nedelja 2026-12-06 18:00).
+Verifikacioni kodovi (OTP) idu preko outbox-a na Mailpit (http://localhost:8025).
+
+**GTX 1050 i CUDA:** ako Ollama javi `CUDA error: the provided PTX was compiled with an unsupported toolchain`,
+upravljački program NVIDIA je prestar za Ollama. Ažuriraj ga (R580 je poslednja grana sa podrškom za Pascal)
+ili privremeno pokreni Ollama bez GPU-a (`CUDA_VISIBLE_DEVICES=-1`, sporije).
+
 ## Konfiguracija
 
 Sve se podešava preko `.env` u korenu repoa (vidi [.env.example](.env.example)). Isti fajl koriste
@@ -67,8 +92,12 @@ Sve se podešava preko `.env` u korenu repoa (vidi [.env.example](.env.example))
 ```
 api/    FastAPI aplikacija, tests/, Dockerfile
           app/models.py   ORM modeli (šema), alembic/ migracije, app/seed.py početni podaci
-          app/core/       booking logika (dostupnost, hold, potvrda, otkazivanje, pomeranje)
+          app/core/       booking logika (dostupnost, hold, potvrda, otkazivanje, pomeranje, OTP, parser datuma)
+          app/mcp/        FastMCP server sa alatima za zakazivanje
+          app/agent/      orchestrator (tool loop), LLM klijent, system prompt, CLI
+          app/notifications.py  outbox (email preko SMTP-a/Mailpit)
+          evals/          eval skup za poređenje modela
           app/routers/    HTTP rute
-web/    Next.js (App Router) kostur
+web/    Next.js (App Router): sajt sa chat widgetom i stranica /booking/[token]
 docker-compose.yml   postgres, mailpit (+ api pod profilom "api")
 ```
