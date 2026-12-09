@@ -1,0 +1,39 @@
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-appointments}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-appointments}
+      POSTGRES_DB: ${POSTGRES_DB:-appointments}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  mailpit:
+    image: axllent/mailpit:latest
+    ports:
+      - "${MAILPIT_SMTP_PORT:-1025}:1025" # SMTP
+      - "${MAILPIT_UI_PORT:-8025}:8025" # web UI
+
+  # API u kontejneru je opciono: `docker compose --profile api up`.
+  # Za svakodnevni rad API se pokreće lokalno sa `uv run` (uz reload).
+  api:
+    profiles: ["api"]
+    build: ./api
+    environment:
+      APP_ENV: ${APP_ENV:-development}
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-appointments}:${POSTGRES_PASSWORD:-appointments}@postgres:5432/${POSTGRES_DB:-appointments}
+    ports:
+      - "8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+volumes:
+  postgres_data:
