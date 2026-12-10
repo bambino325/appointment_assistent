@@ -54,7 +54,7 @@ def require_aware(value: datetime, name: str) -> datetime:
     return value.astimezone(UTC)
 
 
-def _local_to_utc(day: date, at: time, tz: ZoneInfo, *, strict: bool) -> datetime | None:
+def local_to_utc(day: date, at: time, tz: ZoneInfo, *, strict: bool) -> datetime | None:
     """Lokalno vreme salona u UTC.
 
     strict=True vraća None za vremena koja ne postoje (rupa pri prelasku na letnje
@@ -105,8 +105,8 @@ def find_available_slots(
         return []
     candidate_ids = [e.id for e in candidates]
 
-    window_start = _local_to_utc(date_from, time(0, 0), tz, strict=False)
-    window_end = _local_to_utc(date_to + timedelta(days=1), time(0, 0), tz, strict=False)
+    window_start = local_to_utc(date_from, time(0, 0), tz, strict=False)
+    window_end = local_to_utc(date_to + timedelta(days=1), time(0, 0), tz, strict=False)
     assert window_start is not None and window_end is not None
 
     hours = _load_working_hours(session, candidate_ids)
@@ -127,14 +127,14 @@ def find_available_slots(
     while day <= date_to:
         for emp_id in candidate_ids:
             for start_t, end_t in hours.get((emp_id, day.weekday()), []):
-                interval_end = _local_to_utc(day, end_t, tz, strict=False)
+                interval_end = local_to_utc(day, end_t, tz, strict=False)
                 assert interval_end is not None
                 minutes = start_t.hour * 60 + start_t.minute
                 minutes = -(-minutes // step) * step  # prvi početak na mreži
                 while minutes < end_t.hour * 60 + end_t.minute:
                     local_start = time(minutes // 60, minutes % 60)
                     minutes += step
-                    start = _local_to_utc(day, local_start, tz, strict=True)
+                    start = local_to_utc(day, local_start, tz, strict=True)
                     if start is None:
                         continue
                     end = start + duration

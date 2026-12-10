@@ -57,6 +57,23 @@ Testovi baze zahtevaju pokrenut Postgres (`docker compose up -d --wait`). Korist
 `<POSTGRES_DB>_test` koju sami naprave i migriraju, pa razvojni podaci ostaju netaknuti.
 Ako baza nije dostupna, testovi padaju sa porukom (ne preskaču se).
 
+## Panel za osoblje (faza 4)
+
+Panel je na http://localhost:3000/panel. Frizer vidi svoj raspored (dan i nedelja). Admin vidi sve
+rasporede, otkazuje termine, označava nedolazak i upravlja uslugama, osobljem, radnim vremenom i odsustvima.
+
+Nalozi nemaju podrazumevanu lozinku. Posle seed-a je postavi u terminalu (najmanje 8 karaktera):
+
+```bash
+cd api
+uv run python -m app.admin.set_password                        # spisak naloga
+uv run python -m app.admin.set_password owner@thecut.local     # admin
+uv run python -m app.admin.set_password marko@thecut.local     # frizer
+```
+
+Isto važi za frizera dodatog iz panela. Van razvoja (`APP_ENV` različit od `development`) mora se
+postaviti `PANEL_JWT_SECRET`.
+
 ## AI agent (faza 2)
 
 Agent je MCP klijent (`app/agent/`) koji razgovara sa lokalnim modelom i poziva alate MCP servera
@@ -92,12 +109,14 @@ Sve se podešava preko `.env` u korenu repoa (vidi [.env.example](.env.example))
 ```
 api/    FastAPI aplikacija, tests/, Dockerfile
           app/models.py   ORM modeli (šema), alembic/ migracije, app/seed.py početni podaci
-          app/core/       booking logika (dostupnost, hold, potvrda, otkazivanje, pomeranje, OTP, parser datuma)
+          app/core/       booking logika (dostupnost, hold, potvrda, otkazivanje, pomeranje, OTP, parser datuma,
+                          poslovi osoblja)
+          app/admin/      panel API (prijava, JWT, raspored, admin CRUD)
           app/mcp/        FastMCP server sa alatima za zakazivanje
           app/agent/      orchestrator (tool loop), LLM klijent, system prompt, CLI
           app/notifications.py  outbox (email preko SMTP-a/Mailpit)
           evals/          eval skup za poređenje modela
           app/routers/    HTTP rute
-web/    Next.js (App Router): sajt sa chat widgetom i stranica /booking/[token]
+web/    Next.js (App Router): sajt sa chat widgetom, stranice /booking/[token] i /panel
 docker-compose.yml   postgres, mailpit (+ api pod profilom "api")
 ```

@@ -4,7 +4,6 @@ Autorizacija je sam management token iz linka. Greške booking core-a se pretvar
 statuse u `app/main.py`.
 """
 
-import logging
 from datetime import date, datetime, timedelta
 from typing import Any
 
@@ -21,9 +20,8 @@ from app.core.serialize import booking_dict, local_iso
 from app.core.settings_store import load_booking_settings
 from app.db import get_db, get_session_factory
 from app.models import AppointmentStatus, Employee
-from app.notifications import queue_booking_email, send_pending
+from app.notifications import deliver_outbox, queue_booking_email
 
-log = logging.getLogger(__name__)
 router = APIRouter(tags=["public"])
 
 MAX_RANGE_DAYS = 31
@@ -111,11 +109,15 @@ def reschedule_slots(
 
 @router.post("/manage/{token}/cancel")
 def cancel(
-    token: str, db: Session = Depends(get_db), now: datetime = Depends(get_now)
+    token: str,
+    db: Session = Depends(get_db),
+    now: datetime = Depends(get_now),
+    factory: sessionmaker[Session] = Depends(get_session_factory),
 ) -> dict[str, Any]:
     appt = appointment_by_token(db, token)
     cancel_booking(db, appt, now=now)
     db.commit()
+    deliver_outbox(factory)
     return _view(db, appt, now)
 
 
@@ -133,7 +135,7 @@ def reschedule(
     result = reschedule_booking(db, appt, start, body.barber_id, now=now)
     queue_booking_email(db, result.appointment, result.management_token, settings.tz, rescheduled=True)
     db.commit()
-    _deliver_outbox(factory)
+    deliver_outbox(factory)
     manage_url = f"{get_settings().web_base_url.rstrip('/')}/booking/{result.management_token}"
     return {**_view(db, result.appointment, now), "manage_url": manage_url}
 
@@ -148,13 +150,3 @@ def _view(db: Session, appt, now: datetime) -> dict[str, Any]:
     )
     data["cutoff_minutes"] = settings.cancel_cutoff
     return data
-
-
-def _deliver_outbox(factory: sessionmaker[Session]) -> None:
-    """Best effort: mejl treba odmah da ode (worker dolazi u fazi 5)."""
-    try:
-        with factory() as session:
-            send_pending(session)
-            session.commit()
-    except Exception:  # noqa: BLE001
-        log.exception("Slanje obaveštenja nije uspelo")

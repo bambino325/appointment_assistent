@@ -66,7 +66,7 @@ def create_server(
                 raise
 
     def flush_outbox() -> None:
-        """Best effort: OTP kod treba odmah da stigne u Mailpit (worker dolazi u fazi 5)."""
+        """Best effort: mejl treba odmah da stigne u Mailpit (worker dolazi u fazi 5)."""
         if not send_notifications:
             return
         try:
@@ -264,7 +264,9 @@ def create_server(
             settings = load_booking_settings(s)
             appt = verification.authorize(s, booking_reference, access_token, now=now_fn())
             cancel_booking(s, appt, now=now_fn())
-            return {"booking": _booking(appt, s, settings.tz)}
+            payload = {"booking": _booking(appt, s, settings.tz)}
+        flush_outbox()
+        return payload
 
     @mcp.tool(name="reschedule_booking")
     def reschedule_booking_tool(

@@ -32,6 +32,7 @@ from app.models import (
     NotifyVia,
     Service,
 )
+from app.notifications import queue_barber_email
 
 DEFAULT_COUNTRY_CODE = "381"  # lokalni brojevi (06x...) se tumače kao srpski
 _REFERENCE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # bez O/0/I/1
@@ -157,12 +158,13 @@ def cancel_booking(
     now: datetime | None = None,
     enforce_cutoff: bool = True,
 ) -> Appointment:
-    """Otkazuje potvrđen termin. `enforce_cutoff=False` je za osoblje (panel)."""
+    """Otkazuje potvrđen termin i obaveštava frizera. `enforce_cutoff=False` je za osoblje."""
     now = require_aware(now, "now") if now is not None else utc_now()
     session.refresh(appointment, with_for_update=True)
     _require_changeable(session, appointment, now, enforce_cutoff)
     appointment.status = AppointmentStatus.cancelled
     session.flush()
+    queue_barber_email(session, appointment, load_booking_settings(session).tz)
     return appointment
 
 
@@ -210,6 +212,7 @@ def reschedule_booking(
     except SlotUnavailable:
         session.refresh(appointment)  # savepoint je vraćen, stari termin je i dalje potvrđen
         raise
+    queue_barber_email(session, appointment, load_booking_settings(session).tz, moved_to=new)
     return BookingResult(new, token)
 
 

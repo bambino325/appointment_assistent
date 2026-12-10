@@ -46,7 +46,7 @@ export class ApiError extends Error {
   }
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
+export async function request<T>(path: string, init?: RequestInit): Promise<T> {
   let response: Response;
   try {
     response = await fetch(`${API_URL}${path}`, {
@@ -61,11 +61,14 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     try {
       const body = await response.json();
       if (typeof body.detail === "string") detail = body.detail;
+      // Pydantic greške validacije dolaze kao lista; dovoljno je imenovati prvo sporno polje.
+      else if (Array.isArray(body.detail)) detail = `Proverite unos: ${body.detail[0]?.loc?.at(-1) ?? "podaci"}.`;
     } catch {
       // telo nije JSON: ostaje opšta poruka
     }
     throw new ApiError(response.status, detail);
   }
+  if (response.status === 204) return undefined as T;
   return response.json() as Promise<T>;
 }
 

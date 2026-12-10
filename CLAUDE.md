@@ -14,6 +14,7 @@ Postavljanje okruženja je u `README.md`.
 - Agent u terminalu: `uv run python -m app.agent.cli` (traži Ollama sa modelom iz `LLM_MODEL`); MCP server: `uv run python -m app.mcp`
 - Eval modela: `uv run python -m evals.run --model <ime>` (spor na CPU-u, filtriraj sa `--only`)
 - Početni podaci: `uv run python -m app.seed` (idempotentno)
+- Lozinka za panel: `uv run python -m app.admin.set_password <email>` (interaktivno)
 - Testovi baze traže pokrenut Postgres (`docker compose up -d --wait`); koriste bazu `<ime>_test`
 
 ## Pravila za booking logiku (najvažnije)
@@ -30,7 +31,7 @@ Postavljanje okruženja je u `README.md`.
 ## Konvencije
 - Python: type hints svuda, Pydantic modeli za ulaz/izlaz, SQLAlchemy 2.x stil, sinhroni psycopg 3 drajver (`postgresql+psycopg://`).
 - Konfiguracija samo kroz `app/config.py` (pydantic-settings) i `.env`. Nikad `os.environ` razbacan po kodu.
-- Struktura `api/app`: `core`, `mcp`, `agent`, `channels`, `admin`, `worker`, `routers` (za sada postoje `core`, `mcp`, `agent`, `routers`).
+- Struktura `api/app`: `core`, `mcp`, `agent`, `channels`, `admin`, `worker`, `routers` (za sada postoje `core`, `mcp`, `agent`, `channels`, `admin`, `routers`).
 - `app/core` ne komituje, to radi pozivalac. Svaka funkcija prima `now` radi testova; vreme uvek aware (UTC u bazi).
 - LLM je lokalni Ollama preko OpenAI-kompatibilnog API-ja (`LLM_BASE_URL`, `LLM_MODEL`). Ne uvoditi SDK vezan za jednog provajdera.
 - Jezik: komentari i commit poruke na srpskom (latinica), imena u kodu na engleskom. Korisnički tekstovi: srpski latinica + engleski.

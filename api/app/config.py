@@ -8,6 +8,9 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 ROOT_ENV_FILE = Path(__file__).resolve().parents[2] / ".env"
 
 
+DEV_PANEL_JWT_SECRET = "dev-only-change-me-panel-jwt-secret"  # van razvoja se odbija
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=ROOT_ENV_FILE, extra="ignore")
 
@@ -18,6 +21,11 @@ class Settings(BaseSettings):
 
     # Potpisivanje kratkotrajnih "grant" tokena posle OTP provere. U produkciji obavezno promeniti.
     grant_secret: str = "dev-only-change-me"
+
+    # Prijava u panel: tajna za potpisivanje JWT-a (najmanje 32 karaktera) i trajanje sesije.
+    panel_jwt_secret: str = DEV_PANEL_JWT_SECRET
+    panel_token_hours: int = 8
+    panel_login_per_minute: int = 5
 
     # Javni URL sajta: koristi se za management linkove u mejlovima i CORS.
     web_base_url: str = "http://localhost:3000"

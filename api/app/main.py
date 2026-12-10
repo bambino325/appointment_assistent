@@ -5,6 +5,7 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
+from app.admin import routes as admin
 from app.channels import web
 from app.config import get_settings
 from app.core.errors import (
@@ -41,8 +42,8 @@ app = FastAPI(title="The Cut - Appointment API", lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[get_settings().web_base_url.rstrip("/")],
-    allow_methods=["GET", "POST"],
-    allow_headers=["Content-Type"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
+    allow_headers=["Content-Type", "Authorization"],
 )
 
 
@@ -55,3 +56,4 @@ async def booking_error_handler(_: Request, exc: BookingError) -> JSONResponse:
 app.include_router(health.router)
 app.include_router(public.router)
 app.include_router(web.router)
+app.include_router(admin.router)

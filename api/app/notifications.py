@@ -1,7 +1,7 @@
 """Outbox: slanje čekajućih obaveštenja (za sada samo email preko SMTP-a, lokalno Mailpit).
 
-Worker iz faze 5 poziva `send_pending` periodično; do tada ga MCP sloj poziva odmah
-posle komita (best effort), da OTP kod stigne u Mailpit.
+Worker iz faze 5 poziva `send_pending` periodično; do tada ga MCP sloj i rute pozivaju
+odmah posle komita (best effort), da mejl stigne u Mailpit.
 """
 
 import logging
@@ -10,7 +10,7 @@ from datetime import datetime, tzinfo
 from email.message import EmailMessage
 
 from sqlalchemy import func, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
 from app.config import get_settings
 from app.models import Appointment, Employee, Notification, NotificationStatus, NotifyVia, Service
@@ -56,7 +56,7 @@ def queue_booking_email(
             "service": service.name if service else "",
             "barber": barber.first_name if barber else "",
             "when_sr": format_when_sr(local),
-            "when_en": f"{local:%A, %d %B %Y} at {local:%H:%M}",
+            "when_en": _when_en(local),
             "price_eur": float(appt.price_snapshot),
             "rescheduled": rescheduled,
             "manage_url": f"{get_settings().web_base_url.rstrip('/')}/booking/{token}",
@@ -67,10 +67,81 @@ def queue_booking_email(
     return item
 
 
+def queue_barber_email(
+    session: Session, appt: Appointment, tz: tzinfo, moved_to: Appointment | None = None
+) -> Notification:
+    """Frizeru javlja da je termin otkazan, odnosno pomeren (`moved_to` je novi termin).
+
+    Kod promene frizera mejl dobija samo stari; novom je to nova rezervacija (vidi je u panelu).
+    """
+    barber = session.get(Employee, appt.employee_id)
+    assert barber is not None  # FK
+    payload = _staff_payload(session, appt, tz)
+    if moved_to is not None:
+        local = moved_to.start_at.astimezone(tz)
+        new_barber = session.get(Employee, moved_to.employee_id)
+        payload |= {
+            "new_when_sr": format_when_sr(local),
+            "new_when_en": _when_en(local),
+            "new_barber": new_barber.first_name if new_barber else "",
+        }
+    item = Notification(
+        appointment_id=appt.id,
+        recipient=barber.email,
+        channel=NotifyVia.email,
+        template="barber_moved" if moved_to is not None else "barber_cancelled",
+        payload=payload,
+    )
+    session.add(item)
+    session.flush()
+    return item
+
+
+def queue_cancellation_email(
+    session: Session, appt: Appointment, tz: tzinfo
+) -> Notification | None:
+    """Mušteriji javlja da je salon otkazao termin. Samo ako ima email."""
+    if not appt.customer_email:
+        return None
+    item = Notification(
+        appointment_id=appt.id,
+        recipient=appt.customer_email,
+        channel=NotifyVia.email,
+        template="cancelled_by_salon",
+        payload=_staff_payload(session, appt, tz) | {"site_url": get_settings().web_base_url},
+    )
+    session.add(item)
+    session.flush()
+    return item
+
+
+def _when_en(local: datetime) -> str:
+    return f"{local:%A, %d %B %Y} at {local:%H:%M}"
+
+
+def _staff_payload(session: Session, appt: Appointment, tz: tzinfo) -> dict:
+    service = session.get(Service, appt.service_id)
+    barber = session.get(Employee, appt.employee_id)
+    local = appt.start_at.astimezone(tz)
+    return {
+        "booking_reference": appt.booking_reference,
+        "customer_name": appt.customer_name,
+        "customer_phone": appt.customer_phone,
+        "service": service.name if service else "",
+        "barber": barber.first_name if barber else "",
+        "when_sr": format_when_sr(local),
+        "when_en": _when_en(local),
+    }
+
+
 def render(notification: Notification) -> tuple[str, str]:
     payload = notification.payload or {}
     if notification.template == "booking_confirmed":
         return _render_booking(payload)
+    if notification.template in ("barber_cancelled", "barber_moved"):
+        return _render_barber(payload, moved=notification.template == "barber_moved")
+    if notification.template == "cancelled_by_salon":
+        return _render_cancelled_by_salon(payload)
     if notification.template == "otp":
         return (
             "The Cut - verifikacioni kod / verification code",
@@ -105,6 +176,49 @@ def _render_booking(p: dict) -> tuple[str, str]:
         "Keep this link private."
     )
     return subject, body
+
+
+def _render_barber(p: dict, moved: bool) -> tuple[str, str]:
+    subject = (
+        "The Cut - pomeren termin / booking moved"
+        if moved
+        else "The Cut - otkazan termin / booking cancelled"
+    )
+    phone = p.get("customer_phone")
+    customer = f"{p['customer_name']}{f' ({phone})' if phone else ''}"
+    new_sr = f"Novi termin: {p['new_when_sr']}, frizer {p['new_barber']}\n" if moved else ""
+    new_en = f"New time: {p['new_when_en']}, barber {p['new_barber']}\n" if moved else ""
+    body = (
+        f"Zdravo {p['barber']},\n\n"
+        f"{'Termin je pomeren.' if moved else 'Termin je otkazan.'}\n"
+        f"Mušterija: {customer}\nUsluga: {p['service']}\n"
+        f"{'Stari termin' if moved else 'Termin'}: {p['when_sr']}\n{new_sr}"
+        f"Referenca: {p['booking_reference']}\n\n"
+        "-----\n\n"
+        f"Hi {p['barber']},\n\n"
+        f"{'A booking has been moved.' if moved else 'A booking has been cancelled.'}\n"
+        f"Customer: {customer}\nService: {p['service']}\n"
+        f"{'Old time' if moved else 'When'}: {p['when_en']}\n{new_en}"
+        f"Reference: {p['booking_reference']}"
+    )
+    return subject, body
+
+
+def _render_cancelled_by_salon(p: dict) -> tuple[str, str]:
+    body = (
+        f"Zdravo {p['customer_name']},\n\n"
+        "Nažalost, salon je morao da otkaže vaš termin.\n"
+        f"Usluga: {p['service']}\nFrizer: {p['barber']}\nTermin: {p['when_sr']}\n"
+        f"Referenca: {p['booking_reference']}\n\n"
+        f"Novi termin možete zakazati na {p['site_url']}\n\n"
+        "-----\n\n"
+        f"Hi {p['customer_name']},\n\n"
+        "Unfortunately the salon had to cancel your booking.\n"
+        f"Service: {p['service']}\nBarber: {p['barber']}\nWhen: {p['when_en']}\n"
+        f"Reference: {p['booking_reference']}\n\n"
+        f"You can book a new time at {p['site_url']}"
+    )
+    return "The Cut - otkazan termin / booking cancelled", body
 
 
 def _scrub(item: Notification) -> None:
@@ -156,3 +270,13 @@ def send_pending(session: Session, now: datetime | None = None) -> int:
         sent += 1
     session.flush()
     return sent
+
+
+def deliver_outbox(factory: sessionmaker[Session]) -> None:
+    """Best effort slanje odmah posle komita; greška ne sme da obori zahtev."""
+    try:
+        with factory() as session:
+            send_pending(session)
+            session.commit()
+    except Exception:  # noqa: BLE001
+        log.exception("Slanje obaveštenja nije uspelo")
