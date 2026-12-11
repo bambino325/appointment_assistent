@@ -1,144 +1,104 @@
-# The Cut - AI asistent za zakazivanje termina
+# The Cut
 
-Monorepo: `/api` (FastAPI, Python 3.12, uv) i `/web` (Next.js). Plan projekta je u [Project_plan.MD](Project_plan.MD).
+**AI asistent za zakazivanje termina kod frizera.** Mušterija razgovara sa asistentom na sajtu (srpski ili engleski), a asistent pronalazi slobodan termin i rezerviše ga. Model radi lokalno (Ollama), bez plaćenih servisa.
 
-## Preduslovi
+## Šta može
 
-- [Docker Desktop](https://www.docker.com/products/docker-desktop/) (mora biti pokrenut)
-- [uv](https://docs.astral.sh/uv/) (instalira i Python 3.12 po potrebi)
-- Node.js 22+ (samo za `/web`)
+- **Chat na sajtu** sa karticama termina i dugmetom „Potvrdi“, odgovor stiže postepeno (streaming)
+- **Zakazivanje, otkazivanje i pomeranje** termina kod izabranog ili bilo kog slobodnog frizera
+- **Lista čekanja:** kad se oslobodi termin, prvi na listi dobija ponudu mejlom
+- **Mejlovi:** potvrda sa linkom za upravljanje rezervacijom, podsetnici 24h i 2h pre termina, obaveštenje frizeru o otkazivanju
+- **Panel za osoblje:** frizer vidi svoj raspored, admin upravlja uslugama, frizerima, radnim vremenom i odsustvima
+- **Bez naloga za mušterije:** kontakt je email, a rezervacijom se upravlja preko linka ili jednokratnog koda (OTP)
 
-## Pokretanje razvojnog okruženja
+## Najvažnije odluke
+
+- **AI ne računa ništa.** Slobodne termine, cene, trajanje i preklapanja računa običan Python kod (`api/app/core`). Model samo poziva alate.
+- **Duple rezervacije je nemoguće napraviti.** Brani ih EXCLUDE constraint u PostgreSQL-u, a ne provera u kodu.
+- **Pravila sprovodi backend, ne prompt.** Rezervacija, otkazivanje i pomeranje se izvršavaju tek posle izričitog „da“ mušterije, a tuđe rezervacije agent ne može da vidi.
+- **Radi i sa malim lokalnim modelom.** Mali modeli greše, pa su argumenti alata strogo validirani, datumi poput „sutra posle 5“ se tumače u kodu, a eval skup poredi modele.
+
+## Kako radi
+
+```
+Sajt (Next.js)  →  FastAPI  →  Agent (tool loop)  →  MCP server (alati)  →  Booking core  →  PostgreSQL
+                                     ↓                                                          ↑
+                              Ollama (lokalni LLM)                                   Worker (podsetnici, lista čekanja)
+```
+
+## Tehnologije
+
+Python 3.12, FastAPI, SQLAlchemy 2, Alembic, PostgreSQL 17, FastMCP · Next.js (App Router), React, TypeScript · Ollama (`qwen3.5:4b`) · Docker Compose, Mailpit (lokalni mejl)
+
+## Pokretanje
+
+Potrebni su [Docker Desktop](https://www.docker.com/products/docker-desktop/) i [Ollama](https://ollama.com/).
 
 ```bash
-# 1. Konfiguracija (jednom)
+ollama pull qwen3.5:4b          # preporuka: OLLAMA_CONTEXT_LENGTH=8192
 cp .env.example .env
+docker compose --profile app up --build
+```
 
-# 2. Postgres 17 + Mailpit + Adminer
-docker compose up -d --wait
+Zatim postavi lozinku za panel (najmanje 8 karaktera):
 
-# 3. API (sa reload-om); migracije i početni podaci pri prvom pokretanju
+```bash
+docker compose --profile app exec api python -m app.admin.set_password owner@thecut.local
+```
+
+| Šta | Adresa |
+|---|---|
+| Sajt i chat | http://localhost:3000 |
+| Panel za osoblje | http://localhost:3000/panel |
+| API (dokumentacija) | http://localhost:8000/docs |
+| Mejlovi (Mailpit) | http://localhost:8025 |
+| Pregled baze (Adminer) | http://localhost:8080 |
+
+API sam primeni migracije i upiše početne podatke (usluge, frizeri, radno vreme). Ako API u kontejneru ne vidi Ollamu, pokreni Ollamu sa `OLLAMA_HOST=0.0.0.0`.
+
+### Razvoj bez kontejnera za aplikaciju
+
+Docker pokreće samo bazu i Mailpit, a API, worker i sajt rade lokalno (potrebni su [uv](https://docs.astral.sh/uv/) i Node.js 22+):
+
+```bash
+cp .env.example .env
+docker compose up -d --wait                       # Postgres + Mailpit + Adminer
+
 cd api
 uv sync
 uv run alembic upgrade head
 uv run python -m app.seed
-uv run uvicorn app.main:app --reload
+uv run uvicorn app.main:app --reload              # API na :8000
+uv run python -m app.worker                       # u drugom terminalu: podsetnici i lista čekanja
 
-# 4. Worker (u drugom terminalu): podsetnici i lista čekanja
-cd api
-uv run python -m app.worker
-
-# 5. Web (opciono, u drugom terminalu)
 cd web
 npm install
-npm run dev
+npm run dev                                       # sajt na :3000
 ```
 
-| Servis | Adresa |
-|---|---|
-| API | http://localhost:8000 (docs: `/docs`) |
-| Health (liveness) | http://localhost:8000/health |
-| Health (baza) | http://localhost:8000/health/db (503 ako baza nije dostupna) |
-| Web | http://localhost:3000 |
-| Mailpit UI | http://localhost:8025 (SMTP na `localhost:1025`) |
-| Postgres | `localhost:5432` (korisnik/lozinka/baza iz `.env`) |
-| Adminer (pregled baze) | http://localhost:8080 (System `PostgreSQL`, Server `postgres`, ostalo iz `.env`) |
+Razgovor sa agentom i u terminalu: `uv run python -m app.agent.cli`.
 
-Zaustavljanje: `docker compose down` (podaci ostaju u volumenu; `docker compose down -v` ih briše).
-
-Ceo sistem (API, worker i web) se opciono može pokrenuti i u kontejnerima:
-`docker compose --profile app up --build`. API sam primeni migracije i seed. Ollama i dalje radi
-nativno na računaru; kontejner joj pristupa na `host.docker.internal:11434`
-(`DOCKER_LLM_BASE_URL` u `.env` menja tu adresu).
-
-## Baza i testovi
+## Testovi i eval
 
 ```bash
 cd api
-uv run alembic upgrade head                           # primeni migracije
-uv run alembic revision --autogenerate -m "opis"      # nova migracija (pregledaj je pre commita)
-uv run python -m app.seed                             # usluge, frizeri, radno vreme (idempotentno)
-uv run pytest                                         # svi testovi
+uv run pytest                                     # 247 testova, traži pokrenut Postgres
+uv run python -m evals.run --model qwen3.5:4b     # razgovori sa pravim modelom (spor na CPU-u)
 ```
 
-Testovi baze zahtevaju pokrenut Postgres (`docker compose up -d --wait`). Koriste zasebnu bazu
-`<POSTGRES_DB>_test` koju sami naprave i migriraju, pa razvojni podaci ostaju netaknuti.
-Ako baza nije dostupna, testovi padaju sa porukom (ne preskaču se).
-
-## Panel za osoblje (faza 4)
-
-Panel je na http://localhost:3000/panel. Frizer vidi svoj raspored (dan i nedelja). Admin vidi sve
-rasporede, otkazuje termine, označava nedolazak i upravlja uslugama, osobljem, radnim vremenom i odsustvima.
-
-Nalozi nemaju podrazumevanu lozinku. Posle seed-a je postavi u terminalu (najmanje 8 karaktera):
-
-```bash
-cd api
-uv run python -m app.admin.set_password                        # spisak naloga
-uv run python -m app.admin.set_password owner@thecut.local     # admin
-uv run python -m app.admin.set_password marko@thecut.local     # frizer
-```
-
-Isto važi za frizera dodatog iz panela. Van razvoja (`APP_ENV` različit od `development`) mora se
-postaviti `PANEL_JWT_SECRET`.
-
-## Worker (faza 5)
-
-`uv run python -m app.worker` radi u petlji (`WORKER_INTERVAL_SECONDS`, podrazumevano 30 s), a
-`--once` izvrši jedan krug. Ne koristi LLM.
-
-- **Podsetnici** 24h i 2h pre termina, samo mušterijama sa emailom.
-- **Lista čekanja:** kad se oslobodi termin, prvom po redu se čuva 20 minuta i stiže mu link
-  `/waitlist/<token>`. Ko ne prihvati na vreme ispada sa liste. Ponude idu samo od 08 do 21h.
-- **Istek hold-ova** i slanje mejlova iz outbox-a (neuspelo slanje se ponavlja posle 1 i 5 minuta).
-
-Rokovi i sati su u tabeli `settings` (`reminder_early`, `reminder_late`, `waitlist_offer_ttl`,
-`waitlist_offer_from`, `waitlist_offer_until`).
-
-## AI agent (faza 2)
-
-Agent je MCP klijent (`app/agent/`) koji razgovara sa lokalnim modelom i poziva alate MCP servera
-(`app/mcp/`). Model radi preko OpenAI-kompatibilnog API-ja, pa se menja samo `LLM_*` u `.env`.
-
-```bash
-# Ollama (nativno na Windows-u), npr. model za 4 GB VRAM:
-ollama pull qwen3.5:4b
-# Preporuka: OLLAMA_CONTEXT_LENGTH=8192 (podrazumevanih 4096 je premalo uz 12 alata)
-
-cd api
-uv run python -m app.agent.cli                  # razgovor u terminalu (razvojna baza + seed)
-uv run python -m app.mcp                        # MCP server (stdio) za Claude Code / MCP Inspector
-uv run python -m app.mcp --http --port 8001     # ili streamable HTTP na /mcp
-uv run python -m evals.run --model qwen3.5:4b   # eval skup (~20 scenarija), rezultati u evals/results/
-uv run python -m evals.run --only book_combo,cancel_with_token --repeat 3
-```
-
-Evali koriste zasebnu bazu `<POSTGRES_DB>_eval` i zamrznut sat (nedelja 2026-12-06 18:00).
-Verifikacioni kodovi (OTP) idu preko outbox-a na Mailpit (http://localhost:8025).
-
-**GTX 1050 i CUDA:** ako Ollama javi `CUDA error: the provided PTX was compiled with an unsupported toolchain`,
-upravljački program NVIDIA je prestar za Ollama. Ažuriraj ga (R580 je poslednja grana sa podrškom za Pascal)
-ili privremeno pokreni Ollama bez GPU-a (`CUDA_VISIBLE_DEVICES=-1`, sporije).
-
-## Konfiguracija
-
-Sve se podešava preko `.env` u korenu repoa (vidi [.env.example](.env.example)). Isti fajl koriste
-`docker-compose` i API. Promenljive okruženja imaju prednost nad `.env`.
+Testovi pokrivaju radno vreme i pauze, buffer između termina, prelazak na zimsko računanje vremena, istovremene pokušaje rezervacije istog termina, otkazivanje i pomeranje, listu čekanja, podsetnike i panel. Eval skup (`api/evals/`) proverava da agent poziva prave alate i da nikad ne rezerviše bez potvrde. Rezultati po modelu su u `api/evals/results/`.
 
 ## Struktura
 
 ```
-api/    FastAPI aplikacija, tests/, Dockerfile
-          app/models.py   ORM modeli (šema), alembic/ migracije, app/seed.py početni podaci
-          app/core/       booking logika (dostupnost, hold, potvrda, otkazivanje, pomeranje, OTP, parser datuma,
-                          poslovi osoblja, podsetnici, lista čekanja)
-          app/worker/     pozadinski poslovi
-          app/admin/      panel API (prijava, JWT, raspored, admin CRUD)
-          app/mcp/        FastMCP server sa alatima za zakazivanje
-          app/agent/      orchestrator (tool loop), LLM klijent, system prompt, CLI
-          app/notifications.py  outbox (email preko SMTP-a/Mailpit)
-          evals/          eval skup za poređenje modela
-          app/routers/    HTTP rute
-web/    Next.js (App Router): sajt sa chat widgetom, stranice /booking/[token], /waitlist/[token] i /panel
-docker-compose.yml   postgres, mailpit (+ api pod profilom "api")
+api/app/core/     booking logika (dostupnost, hold, potvrda, otkazivanje, pomeranje, OTP, lista čekanja)
+api/app/mcp/      FastMCP server sa 12 alata za zakazivanje
+api/app/agent/    orchestrator, LLM klijent, prompt, ograda potvrde
+api/app/channels/ web chat (stream, kartice)
+api/app/admin/    panel API (prijava, raspored, admin)
+api/app/worker/   podsetnici, lista čekanja, slanje mejlova
+api/tests/        pytest        api/evals/   eval modela
+web/              Next.js: sajt + chat, /booking/<token>, /waitlist/<token>, /panel
 ```
+
+Detaljan plan, šema baze i doneta odluke su u [Project_plan.MD](Project_plan.MD). Sva podešavanja su u `.env` (vidi [.env.example](.env.example)).
