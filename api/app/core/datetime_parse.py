@@ -24,6 +24,10 @@ _MONTHS = {
     "avg": 8, "aug": 8, "sep": 9, "okt": 10, "oct": 10, "nov": 11, "dec": 12,
 }  # fmt: skip
 _MONTH_RE = "|".join(sorted(_MONTHS, key=len, reverse=True))
+_NEAR_DAYS = {
+    "danas": 0, "today": 0, "sutra": 1, "sjutra": 1, "tomorrow": 1, "prekosutra": 2,
+}  # fmt: skip
+_NEAR_DAY_RE = "|".join(_NEAR_DAYS)
 
 
 @dataclass
@@ -94,6 +98,14 @@ def _resolve_date(t: str, today: date, out: ResolvedWhen) -> None:
         year = int(m[3]) if m[3] else None
         if (day := _build_date(today, int(m[1]), int(m[2]), year)) is not None:
             return single(day, m[0].strip())
+
+    # "danas ili sutra" je raspon, a ne samo drugi dan.
+    if m := re.search(rf"\b({_NEAR_DAY_RE})\s+(?:ili|i|or|and)\s+({_NEAR_DAY_RE})\b", t):
+        first, last = sorted((_NEAR_DAYS[m[1]], _NEAR_DAYS[m[2]]))
+        out.date_from = today + timedelta(days=first)
+        out.date_to = today + timedelta(days=last)
+        out.matched.append(m[0].strip())
+        return
 
     if re.search(r"\b(prekosutra|day after tomorrow)\b", t):
         return single(today + timedelta(days=2), "prekosutra")

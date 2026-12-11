@@ -1,6 +1,6 @@
 import pytest
 
-from app.agent.confirmation import is_agreement, is_decline
+from app.agent.confirmation import is_agreement, is_decline, name_was_given
 from app.core.text import cyrillic_to_latin, fold
 
 
@@ -49,3 +49,18 @@ def test_agreement_is_detected(text):
 )  # fmt: skip
 def test_new_details_or_refusal_is_not_agreement(text):
     assert not is_agreement(text)
+
+
+def test_email_address_is_not_read_as_yes_or_no():
+    assert is_agreement("Da, potvrđujem. Ime: Pera, email: ne.maric@test.local")
+    assert not is_agreement("da.jovic@test.local")
+
+
+def test_name_must_come_from_the_customer():
+    said = ["Biram termin: Marko, petak u 12:15", "Zovem se Petar Petrović", "kod Marka"]
+    assert name_was_given("Petar Petrovic", said)
+    assert name_was_given("Петар", said)
+    assert not name_was_given("Marko", said)  # ime frizera iz dugmeta za izbor termina
+    assert not name_was_given("Jovan", ["jovan@test.local"])  # pogođeno iz adrese
+    picks = ["Biram uslugu: Šišanje, frizer: Marko, kada: sutra.", "Biram frizera: Marko"]
+    assert not name_was_given("Marko", picks)

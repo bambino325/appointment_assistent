@@ -22,7 +22,11 @@ export type Booking = {
 
 export type Slot = { barber_id: number; barber: string; start_at: string; ends_at: string };
 
+export type Barber = { id: number; name: string };
+
 export type Card =
+  | { type: "services"; services: Service[] }
+  | { type: "barbers"; barbers: Barber[] }
   | { type: "slots"; slots: Slot[] }
   | { type: "confirm"; booking: Booking; expires_at: string | null }
   | { type: "booked"; booking: Booking; manage_url?: string }
@@ -36,6 +40,8 @@ export type ManagedBooking = Booking & {
   cutoff_minutes: number;
   manage_url?: string;
 };
+
+export type WaitlistOffer = Booking & { customer_name: string | null; expires_at: string };
 
 export class ApiError extends Error {
   constructor(
@@ -74,11 +80,16 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
 export const api = {
   services: () => request<{ services: Service[] }>("/services", { cache: "no-store" }),
+  barbers: (serviceId: number) =>
+    request<{ barbers: Barber[] }>(`/services/${serviceId}/barbers`, { cache: "no-store" }),
   chat: (sessionId: string, message: string) =>
     request<ChatResponse>("/chat", {
       method: "POST",
       body: JSON.stringify({ session_id: sessionId, message }),
     }),
+  offer: (token: string) => request<WaitlistOffer>(`/waitlist/${encodeURIComponent(token)}`),
+  acceptOffer: (token: string) =>
+    request<ManagedBooking>(`/waitlist/${encodeURIComponent(token)}/accept`, { method: "POST" }),
   booking: (token: string) => request<ManagedBooking>(`/manage/${encodeURIComponent(token)}`),
   slots: (token: string) =>
     request<{ slots: Slot[] }>(`/manage/${encodeURIComponent(token)}/slots`),

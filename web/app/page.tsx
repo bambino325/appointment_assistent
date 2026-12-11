@@ -93,10 +93,7 @@ export default async function Home() {
                   <div className="service-meta">{s.duration_minutes} min · Bilo koji slobodan frizer</div>
                   <div className="service-bottom">
                     <span className="price">{formatPrice(s.price_eur)}</span>
-                    <ScrollToChat
-                      className="small-btn"
-                      prompt={`Želim da zakažem: ${serviceName(s.name).toLowerCase()}`}
-                    >
+                    <ScrollToChat className="small-btn" service={s}>
                       Rezerviši
                     </ScrollToChat>
                   </div>

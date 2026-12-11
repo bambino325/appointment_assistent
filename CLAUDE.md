@@ -7,6 +7,7 @@ Postavljanje okruženja je u `README.md`.
 ## Komande
 - Infrastruktura (Postgres 17 + Mailpit): `docker compose up -d --wait`
 - API: `cd api && uv run uvicorn app.main:app --reload`
+- Worker (podsetnici, lista čekanja, outbox): `cd api && uv run python -m app.worker` (`--once` za jedan krug)
 - Testovi: `cd api && uv run pytest` (jedan test: `uv run pytest tests/test_x.py::test_y`)
 - Zavisnosti: `uv add <paket>` (ne `pip install`; dev paketi: `uv add --dev`)
 - Web: `cd web && npm run dev`
@@ -31,7 +32,7 @@ Postavljanje okruženja je u `README.md`.
 ## Konvencije
 - Python: type hints svuda, Pydantic modeli za ulaz/izlaz, SQLAlchemy 2.x stil, sinhroni psycopg 3 drajver (`postgresql+psycopg://`).
 - Konfiguracija samo kroz `app/config.py` (pydantic-settings) i `.env`. Nikad `os.environ` razbacan po kodu.
-- Struktura `api/app`: `core`, `mcp`, `agent`, `channels`, `admin`, `worker`, `routers` (za sada postoje `core`, `mcp`, `agent`, `channels`, `admin`, `routers`).
+- Struktura `api/app`: `core`, `mcp`, `agent`, `channels`, `admin`, `worker`, `routers` (postoje sve).
 - `app/core` ne komituje, to radi pozivalac. Svaka funkcija prima `now` radi testova; vreme uvek aware (UTC u bazi).
 - LLM je lokalni Ollama preko OpenAI-kompatibilnog API-ja (`LLM_BASE_URL`, `LLM_MODEL`). Ne uvoditi SDK vezan za jednog provajdera.
 - Jezik: komentari i commit poruke na srpskom (latinica), imena u kodu na engleskom. Korisnički tekstovi: srpski latinica + engleski.

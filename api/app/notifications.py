@@ -1,22 +1,34 @@
 """Outbox: slanje čekajućih obaveštenja (za sada samo email preko SMTP-a, lokalno Mailpit).
 
-Worker iz faze 5 poziva `send_pending` periodično; do tada ga MCP sloj i rute pozivaju
-odmah posle komita (best effort), da mejl stigne u Mailpit.
+Worker (`app.worker`) poziva `send_pending` periodično, a MCP sloj i rute ga pozivaju i
+odmah posle komita (best effort), da mejl ne čeka sledeći krug.
 """
 
 import logging
 import smtplib
-from datetime import datetime, tzinfo
+from datetime import UTC, datetime, timedelta, tzinfo
 from email.message import EmailMessage
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.config import get_settings
-from app.models import Appointment, Employee, Notification, NotificationStatus, NotifyVia, Service
+from app.models import (
+    Appointment,
+    AppointmentStatus,
+    Employee,
+    Notification,
+    NotificationStatus,
+    NotifyVia,
+    Service,
+    WaitlistEntry,
+)
 
 log = logging.getLogger(__name__)
 MAX_ATTEMPTS = 3
+# Pauze posle neuspelog slanja, da kratak prekid SMTP-a ne potroši sve pokušaje.
+RETRY_DELAYS = (timedelta(minutes=1), timedelta(minutes=5))
+REMINDER_TEMPLATES = ("reminder_early", "reminder_late")
 
 
 _WEEKDAYS_SR = ["ponedeljak", "utorak", "sreda", "četvrtak", "petak", "subota", "nedelja"]
@@ -115,6 +127,67 @@ def queue_cancellation_email(
     return item
 
 
+def queue_reminder(
+    session: Session,
+    appt: Appointment,
+    template: str,
+    tz: tzinfo,
+    now: datetime,
+    cutoff_minutes: int,
+) -> Notification:
+    """Podsetnik mušteriji. Bez linka: u bazi je samo heš tokena, link je u mejlu sa potvrdom."""
+    assert appt.customer_email is not None
+    item = Notification(
+        appointment_id=appt.id,
+        recipient=appt.customer_email,
+        channel=NotifyVia.email,
+        template=template,
+        payload=_staff_payload(session, appt, tz) | {"cutoff_minutes": cutoff_minutes},
+        send_after=now,
+    )
+    session.add(item)
+    session.flush()
+    return item
+
+
+def queue_waitlist_offer(
+    session: Session,
+    entry: WaitlistEntry,
+    hold: Appointment,
+    token: str,
+    tz: tzinfo,
+    now: datetime,
+) -> Notification:
+    """Ponuda termina sa liste čekanja.
+
+    Bez `appointment_id`: istekli hold se briše, a obaveštenje ostaje u bazi.
+    """
+    assert entry.contact_email is not None and hold.hold_expires_at is not None
+    service = session.get(Service, hold.service_id)
+    barber = session.get(Employee, hold.employee_id)
+    local = hold.start_at.astimezone(tz)
+    item = Notification(
+        recipient=entry.contact_email,
+        channel=NotifyVia.email,
+        template="waitlist_offer",
+        payload={
+            "customer_name": entry.contact_name,
+            "service": service.name if service else "",
+            "barber": barber.first_name if barber else "",
+            "when_sr": format_when_sr(local),
+            "when_en": _when_en(local),
+            "price_eur": float(hold.price_snapshot),
+            "expires_at": hold.hold_expires_at.isoformat(),
+            "expires_local": f"{hold.hold_expires_at.astimezone(tz):%H:%M}",
+            "offer_url": f"{get_settings().web_base_url.rstrip('/')}/waitlist/{token}",
+        },
+        send_after=now,
+    )
+    session.add(item)
+    session.flush()
+    return item
+
+
 def _when_en(local: datetime) -> str:
     return f"{local:%A, %d %B %Y} at {local:%H:%M}"
 
@@ -142,6 +215,10 @@ def render(notification: Notification) -> tuple[str, str]:
         return _render_barber(payload, moved=notification.template == "barber_moved")
     if notification.template == "cancelled_by_salon":
         return _render_cancelled_by_salon(payload)
+    if notification.template in REMINDER_TEMPLATES:
+        return _render_reminder(payload, early=notification.template == "reminder_early")
+    if notification.template == "waitlist_offer":
+        return _render_waitlist_offer(payload)
     if notification.template == "otp":
         return (
             "The Cut - verifikacioni kod / verification code",
@@ -221,10 +298,69 @@ def _render_cancelled_by_salon(p: dict) -> tuple[str, str]:
     return "The Cut - otkazan termin / booking cancelled", body
 
 
+def _render_reminder(p: dict, early: bool) -> tuple[str, str]:
+    cutoff = p["cutoff_minutes"]
+    # Drugi podsetnik stiže kad je rok za otkazivanje već prošao ili ističe.
+    change_sr = (
+        "Ako ne možete da dođete, otkažite ili pomerite termin preko linka iz mejla sa "
+        f"potvrdom, najkasnije {cutoff} minuta pre početka.\n"
+        if early
+        else "Vidimo se uskoro!\n"
+    )
+    change_en = (
+        "If you can't make it, cancel or move the booking using the link in your confirmation "
+        f"email, at least {cutoff} minutes before it starts."
+        if early
+        else "See you soon!"
+    )
+    body = (
+        f"Zdravo {p['customer_name']},\n\n"
+        "Podsećamo vas na termin.\n"
+        f"Usluga: {p['service']}\nFrizer: {p['barber']}\nTermin: {p['when_sr']}\n"
+        f"Referenca: {p['booking_reference']}\n\n{change_sr}\n"
+        "-----\n\n"
+        f"Hi {p['customer_name']},\n\n"
+        "A reminder about your booking.\n"
+        f"Service: {p['service']}\nBarber: {p['barber']}\nWhen: {p['when_en']}\n"
+        f"Reference: {p['booking_reference']}\n\n{change_en}"
+    )
+    return "The Cut - podsetnik za termin / booking reminder", body
+
+
+def _render_waitlist_offer(p: dict) -> tuple[str, str]:
+    body = (
+        f"Zdravo {p['customer_name']},\n\n"
+        "Oslobodio se termin koji ste čekali.\n"
+        f"Usluga: {p['service']}\nFrizer: {p['barber']}\nTermin: {p['when_sr']}\n"
+        f"Cena: {p['price_eur']:.0f} EUR\n\n"
+        f"Termin čuvamo za vas do {p['expires_local']}. Prihvatite ga ovde: {p['offer_url']}\n"
+        "Ako ga ne prihvatite na vreme, brišemo vas sa liste čekanja.\n\n"
+        "-----\n\n"
+        f"Hi {p['customer_name']},\n\n"
+        "A slot you were waiting for has opened up.\n"
+        f"Service: {p['service']}\nBarber: {p['barber']}\nWhen: {p['when_en']}\n"
+        f"Price: {p['price_eur']:.0f} EUR\n\n"
+        f"We are holding it for you until {p['expires_local']}. Accept it here: {p['offer_url']}\n"
+        "If you don't accept in time, you will be removed from the waiting list."
+    )
+    return "The Cut - slobodan termin za vas / a slot is available", body
+
+
 def _scrub(item: Notification) -> None:
-    """Posle slanja link (bearer token) više ne treba da stoji u bazi."""
-    if item.payload and "manage_url" in item.payload:
-        item.payload = {k: v for k, v in item.payload.items() if k != "manage_url"}
+    """Posle slanja linkovi (bearer tokeni) više ne treba da stoje u bazi."""
+    secret = {"manage_url", "offer_url"}
+    if item.payload and secret & item.payload.keys():
+        item.payload = {k: v for k, v in item.payload.items() if k not in secret}
+
+
+def _is_stale(session: Session, item: Notification, now: datetime) -> bool:
+    """Podsetnik za otkazan ili prošao termin i istekla ponuda se više ne šalju."""
+    if item.template in REMINDER_TEMPLATES:
+        appt = session.get(Appointment, item.appointment_id)
+        return appt is None or appt.status != AppointmentStatus.confirmed or appt.start_at <= now
+    if item.template == "waitlist_offer":
+        return datetime.fromisoformat(item.payload["expires_at"]) <= now
+    return False
 
 
 def send_pending(session: Session, now: datetime | None = None) -> int:
@@ -233,7 +369,7 @@ def send_pending(session: Session, now: datetime | None = None) -> int:
     # Bez eksplicitnog `now` poredi se u satu baze (isti sat koji je upisao `send_after`),
     # da razlika između sata aplikacije i baze ne zadrži tek upisano obaveštenje.
     due = now if now is not None else func.now()
-    sent_at = now if now is not None else datetime.now().astimezone()
+    sent_at = now if now is not None else datetime.now(UTC)
     pending = session.scalars(
         select(Notification)
         .where(
@@ -246,6 +382,10 @@ def send_pending(session: Session, now: datetime | None = None) -> int:
     ).all()
     sent = 0
     for item in pending:
+        if _is_stale(session, item, sent_at):
+            item.status = NotificationStatus.failed
+            _scrub(item)
+            continue
         try:
             subject, body = render(item)
             message = EmailMessage()
@@ -263,6 +403,8 @@ def send_pending(session: Session, now: datetime | None = None) -> int:
             if item.attempts >= MAX_ATTEMPTS:
                 item.status = NotificationStatus.failed
                 _scrub(item)
+            else:
+                item.send_after = sent_at + RETRY_DELAYS[item.attempts - 1]
             continue
         item.status = NotificationStatus.sent
         item.sent_at = sent_at

@@ -87,6 +87,7 @@ def create_server(
                     {
                         "id": x.id,
                         "name": x.name,
+                        "name_sr": catalog.serbian_name(x.name),
                         "description": x.description,
                         "duration_minutes": x.duration_minutes,
                         "price_eur": float(x.price),

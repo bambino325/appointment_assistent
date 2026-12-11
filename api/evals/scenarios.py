@@ -102,6 +102,14 @@ def single_booking(service: str, barber: str | None = None, after: int | None = 
     return check
 
 
+def check_from_buttons(t: Trace) -> list[str]:
+    searched = [e.arguments.get("barber_id") for e in ok_calls(t, "find_available_slots")]
+    problems = single_booking("Haircut", barber="Marko")(t)
+    if 1 not in searched:
+        problems.append(f"slotovi nisu traženi za Marka (barber_id: {searched})")
+    return problems
+
+
 def check_booking_en(t: Trace) -> list[str]:
     problems = single_booking("Haircut", before=12)(t)
     if CYRILLIC.search(t.replies[-1]) or re.search(r"\b(termin|zakazan|hvala)\b", t.replies[-1].lower()):
@@ -210,6 +218,12 @@ SCENARIOS: list[Scenario] = [
     Scenario("book_specific_barber", "booking",
              booking_turns("Hoću šišanje kod Marka sutra popodne"),
              single_booking("Haircut", barber="Marko", after=12)),  # fmt: skip
+    # Poruke tačno kakve šalju dugmad i forma na sajtu.
+    Scenario("book_from_buttons", "booking",
+             ["Biram uslugu: Šišanje, frizer: Marko, kada: sutra. Koji termini su slobodni?",
+              "Biram termin: Marko, ponedeljak, 7. decembar u 09:00",
+              "Da, potvrđujem. Ime: Petar Petrović, email: petar@test.local"],
+             check_from_buttons),  # fmt: skip
     Scenario("book_combo", "booking",
              booking_turns("Treba mi šišanje i brada sutra ujutru"),
              single_booking("Haircut + Beard", before=12)),  # fmt: skip

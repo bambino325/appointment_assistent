@@ -9,9 +9,9 @@ import hmac
 import re
 import secrets
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -31,6 +31,8 @@ from app.models import (
     BookedVia,
     NotifyVia,
     Service,
+    WaitlistEntry,
+    WaitlistStatus,
 )
 from app.notifications import queue_barber_email
 
@@ -48,15 +50,29 @@ class BookingResult:
 
 
 def expire_holds(session: Session, now: datetime, employee_id: int | None = None) -> int:
-    """Briše hold-ove kojima je istekao rok (EXCLUDE ih inače i dalje broji)."""
-    stmt = delete(Appointment).where(
+    """Briše hold-ove kojima je istekao rok (EXCLUDE ih inače i dalje broji).
+
+    Ako je hold bio ponuda sa liste čekanja, taj upis dobija status `expired`.
+    """
+    stmt = select(Appointment.id).where(
         Appointment.status == AppointmentStatus.held, Appointment.hold_expires_at <= now
     )
     if employee_id is not None:
         stmt = stmt.where(Appointment.employee_id == employee_id)
-    count = session.execute(stmt).rowcount
+    # Zaključavanje: hold koji se upravo potvrđuje ne sme biti obrisan.
+    ids = session.scalars(stmt.with_for_update()).all()
+    if not ids:
+        return 0
+    session.execute(
+        update(WaitlistEntry)
+        .where(WaitlistEntry.offered_appointment_id.in_(ids))
+        .values(
+            status=WaitlistStatus.expired, offered_appointment_id=None, offer_expires_at=None
+        )
+    )
+    session.execute(delete(Appointment).where(Appointment.id.in_(ids)))
     session.flush()
-    return count
+    return len(ids)
 
 
 def hold_slot(
@@ -85,6 +101,30 @@ def hold_slot(
     )
 
 
+def hold_offer(
+    session: Session,
+    service_id: int,
+    employee_id: int,
+    start_at: datetime,
+    ttl: timedelta,
+    now: datetime,
+) -> BookingResult:
+    """Hold za ponudu sa liste čekanja: može da ga potvrdi samo imalac vraćenog tokena."""
+    token, token_hash = _issue_token()
+    appt = _insert_appointment(
+        session,
+        service_id=service_id,
+        employee_id=employee_id,
+        start_at=require_aware(start_at, "start_at"),
+        status=AppointmentStatus.held,
+        booked_via=BookedVia.web,
+        now=now,
+        hold_expires_at=now + ttl,
+        management_token_hash=token_hash,
+    )
+    return BookingResult(appt, token)
+
+
 def confirm_booking(
     session: Session,
     hold_id: int,
@@ -92,6 +132,7 @@ def confirm_booking(
     email: str | None = None,
     phone: str | None = None,
     now: datetime | None = None,
+    offer_token: str | None = None,
 ) -> BookingResult:
     now = require_aware(now, "now") if now is not None else utc_now()
     name = (name or "").strip()
@@ -104,8 +145,15 @@ def confirm_booking(
     if email is None and phone is None:
         raise InvalidInput("Potreban je email ili telefon")
 
-    appt = session.get(Appointment, hold_id, with_for_update=True)
-    if appt is None:
+    appt = session.get(Appointment, hold_id, with_for_update=True, populate_existing=True)
+    # Hold sa tokenom je ponuda sa liste čekanja: bez tog tokena je kao da ne postoji.
+    reserved_for_other = (
+        appt is not None
+        and appt.status == AppointmentStatus.held
+        and appt.management_token_hash is not None
+        and not hmac.compare_digest(_hash_token(offer_token), appt.management_token_hash)
+    )
+    if appt is None or reserved_for_other:
         raise HoldExpired("Rezervacija ne postoji ili je istekla, izaberite termin ponovo")
     if appt.status != AppointmentStatus.held:
         raise InvalidState("Ovaj termin je već potvrđen ili otkazan")
@@ -131,7 +179,7 @@ def authorize_by_token(session: Session, booking_reference: str, token: str) -> 
             Appointment.booking_reference == (booking_reference or "").strip().upper()
         )
     )
-    given_hash = hashlib.sha256((token or "").encode()).hexdigest()
+    given_hash = _hash_token(token)
     stored_hash = appt.management_token_hash if appt is not None else None
     if appt is None or stored_hash is None or not hmac.compare_digest(given_hash, stored_hash):
         raise NotAuthorized("Neispravna referenca ili token")
@@ -143,13 +191,23 @@ def appointment_by_token(session: Session, token: str) -> Appointment:
 
     Token je 256-bitni nasumičan niz, pa pretraga po hešu ne otkriva ništa korisno napadaču.
     """
-    given_hash = hashlib.sha256((token or "").strip().encode()).hexdigest()
+    given_hash = _hash_token((token or "").strip())
     appt = session.scalar(
         select(Appointment).where(Appointment.management_token_hash == given_hash)
     )
-    if appt is None:
+    if appt is None or appt.status == AppointmentStatus.held:  # ponuda još nije rezervacija
         raise NotAuthorized("Neispravan ili istekao link")
     return appt
+
+
+def appointment_hold_by_token(session: Session, token: str) -> Appointment | None:
+    """Hold iz ponude sa liste čekanja (obične rezervacije ova pretraga ne vraća)."""
+    return session.scalar(
+        select(Appointment).where(
+            Appointment.management_token_hash == _hash_token((token or "").strip()),
+            Appointment.status == AppointmentStatus.held,
+        )
+    )
 
 
 def cancel_booking(
@@ -297,7 +355,11 @@ def _new_reference(session: Session) -> str:
 def _issue_token() -> tuple[str, str]:
     """Visoko-entropijski token pa je običan SHA-256 dovoljan (nije lozinka)."""
     token = secrets.token_urlsafe(32)
-    return token, hashlib.sha256(token.encode()).hexdigest()
+    return token, _hash_token(token)
+
+
+def _hash_token(token: str | None) -> str:
+    return hashlib.sha256((token or "").encode()).hexdigest()
 
 
 def normalize_phone(phone: str | None) -> str | None:

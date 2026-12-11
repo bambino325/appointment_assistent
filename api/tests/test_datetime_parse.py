@@ -37,6 +37,9 @@ def parse(text: str, today: date = TUESDAY):
         ("sutra u 17h", (date(2026, 12, 9), date(2026, 12, 9), time(17, 0), time(17, 0))),
         ("sutra uveče", (date(2026, 12, 9), date(2026, 12, 9), time(17, 0), None)),
         ("saturday at 2pm", (date(2026, 12, 12), date(2026, 12, 12), time(14, 0), time(14, 0))),
+        ("danas ili sutra", (TUESDAY, date(2026, 12, 9), None, None)),
+        ("today or tomorrow after 3pm", (TUESDAY, date(2026, 12, 9), time(15, 0), None)),
+        ("sutra i prekosutra ujutru", (date(2026, 12, 9), date(2026, 12, 10), None, time(11, 45))),
     ],
 )
 def test_resolves_phrases(text, expected):

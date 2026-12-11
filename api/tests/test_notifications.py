@@ -1,4 +1,5 @@
 import smtplib
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -61,8 +62,13 @@ def test_failed_sends_are_retried_then_marked_failed(db):
     item = add(db)
     FakeSMTP.fail = True
 
-    for _ in range(3):
-        assert send_pending(db) == 0
+    assert send_pending(db) == 0
+    assert send_pending(db) == 0  # pauza pre ponovnog pokušaja
+    assert item.attempts == 1
+
+    later = datetime.now(UTC)
+    for minutes in (2, 10):
+        assert send_pending(db, now=later + timedelta(minutes=minutes)) == 0
 
     assert item.attempts == 3 and item.status == NotificationStatus.failed
-    assert send_pending(db) == 0  # više se ne pokušava
+    assert send_pending(db, now=later + timedelta(hours=1)) == 0  # više se ne pokušava

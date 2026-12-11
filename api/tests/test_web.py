@@ -175,6 +175,30 @@ def test_cards_ignore_errors_empty_slots_and_garbage():
     assert cards_from_events(events) == []
 
 
+def test_catalog_cards_only_before_slots():
+    services = event("list_services", {"services": [{"id": 1, "name": "Haircut"}]})
+    barbers = event("list_employees", {"barbers": [{"id": 1, "name": "Ana"}]})
+
+    assert [c["type"] for c in cards_from_events([services])] == ["services"]
+    assert cards_from_events([services, barbers]) == [
+        {"type": "barbers", "barbers": [{"id": 1, "name": "Ana"}]}
+    ]
+    slots = event("find_available_slots", {"slots": [{"barber": "Ana"}]})
+    assert [c["type"] for c in cards_from_events([services, barbers, slots])] == ["slots"]
+
+
+def test_barbers_of_a_service(make_client, world, db):
+    service, barber = world
+    make_employee(db, "Bez usluge", services=())
+    db.commit()
+    client = make_client()
+
+    response = client.get(f"/services/{service.id}/barbers")
+
+    assert response.json() == {"barbers": [{"id": barber.id, "name": "Ana"}]}
+    assert client.get("/services/999999/barbers").status_code == 404
+
+
 def test_rate_limiter_window():
     now = [0.0]
     limiter = RateLimiter(2, 60, clock=lambda: now[0])

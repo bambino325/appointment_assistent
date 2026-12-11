@@ -21,6 +21,10 @@ class BookingSettings(BaseModel):
     cancel_cutoff: int = 120  # minuta pre termina
     hold_ttl: int = 5  # minuta
     waitlist_offer_ttl: int = 20  # minuta
+    waitlist_offer_from: int = 8  # sat (lokalni) od kog se šalju ponude
+    waitlist_offer_until: int = 21  # sat od kog se više ne šalju
+    reminder_early: int = 1440  # minuta pre termina (prvi podsetnik)
+    reminder_late: int = 120  # minuta pre termina (drugi podsetnik)
 
     @property
     def tz(self) -> ZoneInfo:
@@ -45,6 +49,18 @@ class BookingSettings(BaseModel):
     @property
     def hold_ttl_delta(self) -> timedelta:
         return timedelta(minutes=self.hold_ttl)
+
+    @property
+    def waitlist_offer_ttl_delta(self) -> timedelta:
+        return timedelta(minutes=self.waitlist_offer_ttl)
+
+    @property
+    def reminder_early_delta(self) -> timedelta:
+        return timedelta(minutes=self.reminder_early)
+
+    @property
+    def reminder_late_delta(self) -> timedelta:
+        return timedelta(minutes=self.reminder_late)
 
 
 def load_booking_settings(session: Session) -> BookingSettings:

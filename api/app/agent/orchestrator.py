@@ -16,7 +16,7 @@ from fastmcp import Client, FastMCP
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
-from app.agent.confirmation import is_agreement
+from app.agent.confirmation import is_agreement, name_was_given
 from app.agent.llm import LLMClient, LLMReply, ToolCall
 from app.agent.prompt import build_system_prompt
 from app.core.availability import utc_now
@@ -42,6 +42,12 @@ NOT_CONFIRMED_ERROR = (
     "or only new details), so {tool} was NOT run. Do not call it again in this reply. Show the customer "
     "the full details and ask: do you confirm? When they answer yes in their next message, "
     "call {tool} then."
+)
+# Alati koji upisuju ime mušterije: ime mora da potiče od nje, ne od modela.
+TAKES_CUSTOMER_NAME = {"confirm_booking", "join_waitlist"}
+NAME_NOT_GIVEN_ERROR = (
+    "ERROR [name_not_given] The customer never told you the name '{name}', so {tool} was NOT run. "
+    "Never use a barber's name or a guess. Ask the customer for their own name."
 )
 FALLBACK_REPLY = "Izvinite, došlo je do greške. Možete li da ponovite? / Sorry, something went wrong. Could you repeat that?"
 MAX_TOOL_RESULT_CHARS = 6000
@@ -141,6 +147,13 @@ class Orchestrator:
                 return ToolEvent(call.name, arguments, NEEDS_CONFIRMATION_ERROR.format(tool=call.name), True)
             if not is_agreement(full[turn_start]["content"]):
                 return ToolEvent(call.name, arguments, NOT_CONFIRMED_ERROR.format(tool=call.name), True)
+
+        name = arguments.get("customer_name")
+        if call.name in TAKES_CUSTOMER_NAME and isinstance(name, str):
+            said = [m["content"] for m in full if m["role"] == "user"]
+            if not name_was_given(name, said):
+                error = NAME_NOT_GIVEN_ERROR.format(name=name, tool=call.name)
+                return ToolEvent(call.name, arguments, error, True)
 
         try:
             result = await client.call_tool(call.name, arguments, raise_on_error=False)

@@ -68,7 +68,8 @@ def test_catalog_tools(server, world):
     barbers = ok(server, "list_employees", service_id=service.id)["barbers"]
 
     assert services == [
-        {"id": service.id, "name": "Haircut", "description": None, "duration_minutes": 30, "price_eur": 15.0}
+        {"id": service.id, "name": "Haircut", "name_sr": "Šišanje", "description": None,
+         "duration_minutes": 30, "price_eur": 15.0}
     ]
     assert barbers == [{"id": barber.id, "name": "Ana"}]
 

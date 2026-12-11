@@ -14,7 +14,7 @@ Monorepo: `/api` (FastAPI, Python 3.12, uv) i `/web` (Next.js). Plan projekta je
 # 1. Konfiguracija (jednom)
 cp .env.example .env
 
-# 2. Postgres 17 + Mailpit
+# 2. Postgres 17 + Mailpit + Adminer
 docker compose up -d --wait
 
 # 3. API (sa reload-om); migracije i početni podaci pri prvom pokretanju
@@ -24,7 +24,11 @@ uv run alembic upgrade head
 uv run python -m app.seed
 uv run uvicorn app.main:app --reload
 
-# 4. Web (opciono, u drugom terminalu)
+# 4. Worker (u drugom terminalu): podsetnici i lista čekanja
+cd api
+uv run python -m app.worker
+
+# 5. Web (opciono, u drugom terminalu)
 cd web
 npm install
 npm run dev
@@ -38,10 +42,11 @@ npm run dev
 | Web | http://localhost:3000 |
 | Mailpit UI | http://localhost:8025 (SMTP na `localhost:1025`) |
 | Postgres | `localhost:5432` (korisnik/lozinka/baza iz `.env`) |
+| Adminer (pregled baze) | http://localhost:8080 (System `PostgreSQL`, Server `postgres`, ostalo iz `.env`) |
 
 Zaustavljanje: `docker compose down` (podaci ostaju u volumenu; `docker compose down -v` ih briše).
 
-API se opciono može pokrenuti i u kontejneru: `docker compose --profile api up --build`.
+API i worker se opciono mogu pokrenuti i u kontejnerima: `docker compose --profile api up --build`.
 
 ## Baza i testovi
 
@@ -73,6 +78,19 @@ uv run python -m app.admin.set_password marko@thecut.local     # frizer
 
 Isto važi za frizera dodatog iz panela. Van razvoja (`APP_ENV` različit od `development`) mora se
 postaviti `PANEL_JWT_SECRET`.
+
+## Worker (faza 5)
+
+`uv run python -m app.worker` radi u petlji (`WORKER_INTERVAL_SECONDS`, podrazumevano 30 s), a
+`--once` izvrši jedan krug. Ne koristi LLM.
+
+- **Podsetnici** 24h i 2h pre termina, samo mušterijama sa emailom.
+- **Lista čekanja:** kad se oslobodi termin, prvom po redu se čuva 20 minuta i stiže mu link
+  `/waitlist/<token>`. Ko ne prihvati na vreme ispada sa liste. Ponude idu samo od 08 do 21h.
+- **Istek hold-ova** i slanje mejlova iz outbox-a (neuspelo slanje se ponavlja posle 1 i 5 minuta).
+
+Rokovi i sati su u tabeli `settings` (`reminder_early`, `reminder_late`, `waitlist_offer_ttl`,
+`waitlist_offer_from`, `waitlist_offer_until`).
 
 ## AI agent (faza 2)
 
@@ -110,13 +128,14 @@ Sve se podešava preko `.env` u korenu repoa (vidi [.env.example](.env.example))
 api/    FastAPI aplikacija, tests/, Dockerfile
           app/models.py   ORM modeli (šema), alembic/ migracije, app/seed.py početni podaci
           app/core/       booking logika (dostupnost, hold, potvrda, otkazivanje, pomeranje, OTP, parser datuma,
-                          poslovi osoblja)
+                          poslovi osoblja, podsetnici, lista čekanja)
+          app/worker/     pozadinski poslovi
           app/admin/      panel API (prijava, JWT, raspored, admin CRUD)
           app/mcp/        FastMCP server sa alatima za zakazivanje
           app/agent/      orchestrator (tool loop), LLM klijent, system prompt, CLI
           app/notifications.py  outbox (email preko SMTP-a/Mailpit)
           evals/          eval skup za poređenje modela
           app/routers/    HTTP rute
-web/    Next.js (App Router): sajt sa chat widgetom, stranice /booking/[token] i /panel
+web/    Next.js (App Router): sajt sa chat widgetom, stranice /booking/[token], /waitlist/[token] i /panel
 docker-compose.yml   postgres, mailpit (+ api pod profilom "api")
 ```

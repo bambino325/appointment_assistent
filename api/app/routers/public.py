@@ -1,6 +1,6 @@
-"""Javne rute sajta: katalog usluga i upravljanje rezervacijom preko linka (bez LLM-a).
+"""Javne rute sajta: katalog, upravljanje rezervacijom i ponude sa liste čekanja (bez LLM-a).
 
-Autorizacija je sam management token iz linka. Greške booking core-a se pretvaraju u HTTP
+Autorizacija je sam token iz linka. Greške booking core-a se pretvaraju u HTTP
 statuse u `app/main.py`.
 """
 
@@ -18,6 +18,7 @@ from app.core.booking import appointment_by_token, cancel_booking, reschedule_bo
 from app.core.errors import InvalidInput
 from app.core.serialize import booking_dict, local_iso
 from app.core.settings_store import load_booking_settings
+from app.core.waitlist import accept_offer, find_offer
 from app.db import get_db, get_session_factory
 from app.models import AppointmentStatus, Employee
 from app.notifications import deliver_outbox, queue_booking_email
@@ -50,6 +51,16 @@ def services(db: Session = Depends(get_db)) -> dict[str, Any]:
                 "price_eur": float(x.price),
             }
             for x in catalog.list_services(db)
+        ]
+    }
+
+
+@router.get("/services/{service_id}/barbers")
+def service_barbers(service_id: int, db: Session = Depends(get_db)) -> dict[str, Any]:
+    """Samo ime: za dugmad izbora frizera u chatu."""
+    return {
+        "barbers": [
+            {"id": e.id, "name": e.first_name} for e in catalog.list_employees(db, service_id)
         ]
     }
 
@@ -134,6 +145,35 @@ def reschedule(
     start = body.start_at if body.start_at.tzinfo else body.start_at.replace(tzinfo=settings.tz)
     result = reschedule_booking(db, appt, start, body.barber_id, now=now)
     queue_booking_email(db, result.appointment, result.management_token, settings.tz, rescheduled=True)
+    db.commit()
+    deliver_outbox(factory)
+    manage_url = f"{get_settings().web_base_url.rstrip('/')}/booking/{result.management_token}"
+    return {**_view(db, result.appointment, now), "manage_url": manage_url}
+
+
+# Pregled ponude ništa ne menja (skeneri mejlova otvaraju linkove); prihvata se samo POST-om.
+@router.get("/waitlist/{token}")
+def get_waitlist_offer(
+    token: str, db: Session = Depends(get_db), now: datetime = Depends(get_now)
+) -> dict[str, Any]:
+    entry, appt = find_offer(db, token, now)
+    tz = load_booking_settings(db).tz
+    data = booking_dict(appt, db, tz)
+    data["customer_name"] = entry.contact_name
+    data["expires_at"] = local_iso(appt.hold_expires_at, tz)
+    return data
+
+
+@router.post("/waitlist/{token}/accept")
+def accept_waitlist_offer(
+    token: str,
+    db: Session = Depends(get_db),
+    now: datetime = Depends(get_now),
+    factory: sessionmaker[Session] = Depends(get_session_factory),
+) -> dict[str, Any]:
+    result = accept_offer(db, token, now)
+    settings = load_booking_settings(db)
+    queue_booking_email(db, result.appointment, result.management_token, settings.tz)
     db.commit()
     deliver_outbox(factory)
     manage_url = f"{get_settings().web_base_url.rstrip('/')}/booking/{result.management_token}"

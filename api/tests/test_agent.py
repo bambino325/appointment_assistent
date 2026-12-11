@@ -155,6 +155,33 @@ def test_contact_details_alone_do_not_confirm_a_held_slot(session_factory, world
     assert db.scalar(select(Appointment.status)) == AppointmentStatus.held
 
 
+def test_invented_customer_name_is_refused(session_factory, world, db):
+    service, barber = world
+    args = {"hold_id": 1, "email": "pera@test.local"}
+    llm = ScriptedLLM(
+        call("hold_slot", service_id=service.id, barber_id=barber.id, start_at=f"{MONDAY_ISO}T10:00"),
+        say("Potvrđujete li?"),
+        # Krug 2: model upisuje ime frizera kao ime mušterije.
+        call("confirm_booking", "c2", customer_name="Ana", **args),
+        say("Kako se zovete?"),
+        # Krug 3: mušterija je rekla ime iz forme.
+        call("confirm_booking", "c3", customer_name="Pera", **args),
+        say("Gotovo."),
+    )
+    agent = make_agent(session_factory, llm)
+    first = turn(agent, "Biram termin: Ana, ponedeljak u 10:00")
+
+    second = turn(agent, "Da, potvrđujem", conversation_id=first.conversation_id)
+    assert "name_not_given" in second.tool_events[0].result
+    db.expire_all()
+    assert db.scalar(select(Appointment.status)) == AppointmentStatus.held
+
+    third = turn(agent, "Da, potvrđujem. Ime: Pera, email: pera@test.local", conversation_id=first.conversation_id)
+    db.expire_all()
+    assert third.tool_events[0].is_error is False
+    assert db.scalar(select(Appointment.customer_name)) == "Pera"
+
+
 def test_cyrillic_is_converted_to_latin_both_ways(session_factory, world, db):
     llm = ScriptedLLM(say("Здраво! Како могу да помогнем?"))
     agent = make_agent(session_factory, llm)

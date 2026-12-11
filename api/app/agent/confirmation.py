@@ -10,6 +10,11 @@ import re
 
 from app.core.text import fold
 
+_EMAIL_RE = re.compile(r"[^\s@,;:]+@[^\s@,;:]+")
+
+# Počeci poruka koje šalju dugmad za izbor (web/components/ChatWidget.tsx).
+BUTTON_PREFIXES = ("Biram termin:", "Biram uslugu:", "Biram frizera:")
+
 _DECLINE_WORDS = {
     "ne", "nemoj", "necu", "nikako", "odustajem", "odustani", "odustao", "odustala",
     "no", "nope", "nah", "stop", "dont", "nevermind",
@@ -26,8 +31,18 @@ _AGREE_PHRASES = ("u redu", "go ahead", "book it", "sounds good", "do it", "that
 
 
 def _words(text: str) -> tuple[str, set[str]]:
-    folded = fold(text).replace("'", "").replace("’", "")
+    # Email adrese se izbacuju: "ne.maric@..." nije odbijanje, a "da@..." nije pristanak.
+    folded = fold(_EMAIL_RE.sub(" ", text)).replace("'", "").replace("’", "")
     return folded, set(re.findall(r"[a-z0-9]+", folded))
+
+
+def name_was_given(name: str, messages: list[str]) -> bool:
+    """Da li se svaka reč imena pojavljuje u porukama mušterije (model ume da izmisli ime)."""
+    said: set[str] = set()
+    for text in messages:
+        if not text.startswith(BUTTON_PREFIXES):  # dugmad mogu da sadrže ime frizera
+            said |= _words(text)[1]
+    return _words(name)[1] <= said
 
 
 def is_decline(text: str) -> bool:

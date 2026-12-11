@@ -6,6 +6,14 @@ from sqlalchemy.orm import Session
 from app.core.errors import NotFound
 from app.models import Employee, EmployeeService, Role, Service
 
+# Nazivi iz seed-a na srpskom, da ih model ne prevodi sam (isto što web/lib/format.ts).
+_SERBIAN_NAMES = {"Haircut": "Šišanje", "Beard Trim": "Brada", "Haircut + Beard": "Šišanje + brada"}
+
+
+def serbian_name(name: str) -> str:
+    """Nepoznat naziv (npr. usluga dodata u panelu) ostaje kakav jeste."""
+    return _SERBIAN_NAMES.get(name, name)
+
 
 def list_services(session: Session) -> list[Service]:
     return list(session.scalars(select(Service).where(Service.active.is_(True)).order_by(Service.id)))

@@ -21,6 +21,14 @@ services:
       - "${MAILPIT_SMTP_PORT:-1025}:1025" # SMTP
       - "${MAILPIT_UI_PORT:-8025}:8025" # web UI
 
+  # Pregled baze u pregledaču. Samo za razvoj, pa sluša isključivo na ovom računaru.
+  adminer:
+    image: adminer:latest
+    environment:
+      ADMINER_DEFAULT_SERVER: postgres
+    ports:
+      - "127.0.0.1:${ADMINER_PORT:-8080}:8080"
+
   # API u kontejneru je opciono: `docker compose --profile api up`.
   # Za svakodnevni rad API se pokreće lokalno sa `uv run` (uz reload).
   api:
@@ -29,8 +37,25 @@ services:
     environment:
       APP_ENV: ${APP_ENV:-development}
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-appointments}:${POSTGRES_PASSWORD:-appointments}@postgres:5432/${POSTGRES_DB:-appointments}
+      SMTP_HOST: mailpit
+      SMTP_PORT: "1025"
     ports:
       - "8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # Podsetnici, lista čekanja, istek hold-ova i outbox (isti image kao API).
+  worker:
+    profiles: ["api"]
+    build: ./api
+    command: ["python", "-m", "app.worker"]
+    environment:
+      APP_ENV: ${APP_ENV:-development}
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-appointments}:${POSTGRES_PASSWORD:-appointments}@postgres:5432/${POSTGRES_DB:-appointments}
+      SMTP_HOST: mailpit
+      SMTP_PORT: "1025"
+      WEB_BASE_URL: ${WEB_BASE_URL:-http://localhost:3000}
     depends_on:
       postgres:
         condition: service_healthy

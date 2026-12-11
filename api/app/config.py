@@ -32,6 +32,9 @@ class Settings(BaseSettings):
     # Ograničenje učestalosti poruka u web chatu (po IP adresi i po sesiji).
     chat_rate_per_minute: int = 12
 
+    # Razmak između dva kruga workera (podsetnici, lista čekanja, outbox).
+    worker_interval_seconds: int = 30
+
     # SMTP za outbox (lokalno Mailpit).
     smtp_host: str = "localhost"
     smtp_port: int = 1025
