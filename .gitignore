@@ -26,3 +26,6 @@ Thumbs.db
 
 # Rezultati eval-a (lokalni, različiti po modelu)
 api/evals/results/
+
+# Lokalni plan projekta (ne objavljuje se)
+Project_plan.MD
