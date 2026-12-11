@@ -16,7 +16,7 @@ from fastmcp import Client, FastMCP
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
-from app.agent.confirmation import is_agreement, name_was_given
+from app.agent.confirmation import email_was_confirmed, is_agreement, name_was_given
 from app.agent.llm import LLMClient, LLMReply, ToolCall
 from app.agent.prompt import build_system_prompt
 from app.core.availability import utc_now
@@ -49,7 +49,13 @@ NAME_NOT_GIVEN_ERROR = (
     "ERROR [name_not_given] The customer never told you the name '{name}', so {tool} was NOT run. "
     "Never use a barber's name or a guess. Ask the customer for their own name."
 )
-FALLBACK_REPLY = "Izvinite, došlo je do greške. Možete li da ponovite? / Sorry, something went wrong. Could you repeat that?"
+# Glasovni kanal: email koji je STT čuo mora da se ispiše i da ga mušterija potvrdi.
+EMAIL_NOT_VERIFIED_ERROR = (
+    "ERROR [email_not_verified] The customer has not confirmed their email: {value}. {tool} was NOT run. "
+    "Write it exactly as text in your reply, ask 'Is that correct?', and call {tool} again only after "
+    "the customer answers yes in a later message. If they correct it, repeat this with the new value."
+)
+FALLBACK_REPLY ="Izvinite, došlo je do greške. Možete li da ponovite? / Sorry, something went wrong. Could you repeat that?"
 MAX_TOOL_RESULT_CHARS = 6000
 
 # Događaji tokom kruga, za kanale koji prikazuju napredak: {"type": "delta", "text"},
@@ -81,6 +87,7 @@ class Orchestrator:
         clock: Callable[[], datetime] = utc_now,
         max_steps: int = 8,
         history_limit: int = 40,
+        verify_email: bool = False,
     ) -> None:
         self.llm = llm
         self.mcp = mcp  # FastMCP instanca (u procesu) ili URL udaljenog MCP servera
@@ -88,6 +95,7 @@ class Orchestrator:
         self.clock = clock
         self.max_steps = max_steps
         self.history_limit = history_limit
+        self.verify_email = verify_email  # uključuje ga glasovni kanal
 
     async def run_turn(
         self,
@@ -180,6 +188,12 @@ class Orchestrator:
             said = [m["content"] for m in full if m["role"] == "user"]
             if not name_was_given(name, said):
                 error = NAME_NOT_GIVEN_ERROR.format(name=name, tool=call.name)
+                return ToolEvent(call.name, arguments, error, True)
+
+        if self.verify_email and call.name in TAKES_CUSTOMER_NAME:
+            email = arguments.get("email")
+            if isinstance(email, str) and not email_was_confirmed(email, full[:turn_start]):
+                error = EMAIL_NOT_VERIFIED_ERROR.format(value=email, tool=call.name)
                 return ToolEvent(call.name, arguments, error, True)
 
         try:

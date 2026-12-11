@@ -382,7 +382,7 @@ function Conflicts({ items }: { items: PanelAppointment[] }) {
       <ul>
         {items.map((a) => (
           <li key={a.id}>
-            {formatWhen(a.start_at)} · {a.customer_name} · {a.customer_phone ?? a.customer_email} · {a.booking_reference}
+            {formatWhen(a.start_at)} · {a.customer_name} · {a.customer_email} · {a.booking_reference}
           </li>
         ))}
       </ul>

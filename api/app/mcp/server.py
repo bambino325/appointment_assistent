@@ -203,23 +203,20 @@ def create_server(
     def confirm_booking_tool(
         hold_id: int,
         customer_name: str,
-        email: str | None = None,
-        phone: str | None = None,
+        email: str,
     ) -> dict:
         """Confirm a NEW booking from hold_slot. Call ONLY after the customer explicitly said yes.
-        Needs the customer's name and at least one of email or phone. Never use this to move
-        an existing booking."""
+        Needs the customer's name and email. Never use this to move an existing booking."""
         with unit_of_work() as s:
             settings = load_booking_settings(s)
-            result = confirm_booking(s, hold_id, customer_name, email, phone, now=now_fn())
+            result = confirm_booking(s, hold_id, customer_name, email, now=now_fn())
             queue_booking_email(s, result.appointment, result.management_token, settings.tz)
             payload = {
                 "booking": _booking(result.appointment, s, settings.tz, with_customer=True),
                 "management_token": result.management_token,
                 "manage_url": _manage_url(result.management_token),
-                "note": "Tell the customer the booking_reference. If they gave an email, a "
-                "confirmation with a link to manage the booking was emailed. Keep "
-                "management_token and manage_url private.",
+                "note": "Tell the customer the booking_reference. A confirmation with a link to "
+                "manage the booking was emailed. Keep management_token and manage_url private.",
             }
         flush_outbox()
         return payload
@@ -229,7 +226,7 @@ def create_server(
     @mcp.tool
     def request_verification(
         booking_reference: str,
-        contact: Annotated[str, Field(description="Email or phone used when booking")],
+        contact: Annotated[str, Field(description="Email used when booking")],
     ) -> dict:
         """Send a 6-digit code to the contact on the booking (for customers without a link)."""
         with unit_of_work() as s:
@@ -302,14 +299,13 @@ def create_server(
         date_from: str,
         date_to: str,
         customer_name: str,
-        email: str | None = None,
-        phone: str | None = None,
+        email: str,
         barber_id: int | None = None,
         not_before: str | None = None,
         not_after: str | None = None,
     ) -> dict:
         """Put the customer on the waiting list. Only when the customer asks for it or agrees
-        to it after you offered; needs their name and email or phone."""
+        to it after you offered; needs their name and email."""
         with unit_of_work() as s:
             entry = waitlist.join_waitlist(
                 s,
@@ -318,7 +314,6 @@ def create_server(
                 _parse_date(date_to),
                 customer_name,
                 email,
-                phone,
                 barber_id,
                 TimePreference(_parse_time(not_before), _parse_time(not_after)),
             )

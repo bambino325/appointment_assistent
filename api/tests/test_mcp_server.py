@@ -98,10 +98,13 @@ def test_full_booking_flow(server, world, db):
     slots = ok(server, "find_available_slots", service_id=service.id, date_from=MONDAY_ISO)["slots"]
     hold = ok(server, "hold_slot", service_id=service.id, barber_id=barber.id, start_at=slots[0]["start_at"])
     assert hold["booking"]["status"] == "held"
-    confirmed = ok(server, "confirm_booking", hold_id=hold["hold_id"], customer_name="Pera Perić", phone="064 123 4567")
+    confirmed = ok(server, "confirm_booking", hold_id=hold["hold_id"], customer_name="Pera Perić", email="pera@test.local")
 
     assert confirmed["booking"]["status"] == "confirmed"
-    assert confirmed["booking"]["customer_phone"] == "+381641234567"
+    assert confirmed["booking"]["customer_email"] == "pera@test.local"
+    assert "customer_phone" not in confirmed["booking"]
+    # email je obavezan: bez njega alat vraća grešku, ne rezervaciju
+    assert call(server, "confirm_booking", hold_id=hold["hold_id"], customer_name="Pera")[0]
     assert confirmed["management_token"]
     stored = db.scalar(select(Appointment).where(Appointment.booking_reference == confirmed["booking"]["booking_reference"]))
     assert stored.status == AppointmentStatus.confirmed
@@ -221,7 +224,10 @@ def test_join_waitlist(server, world, db):
 
     entry = db.get(WaitlistEntry, data["waitlist_id"])
     assert entry.time_pref == {"not_before": "17:00", "not_after": None}
-    assert call(server, "join_waitlist", service_id=service.id, date_from=MONDAY_ISO, date_to=MONDAY_ISO, customer_name="Pera")[1].startswith("[invalid_input]")
+    args = dict(service_id=service.id, date_from=MONDAY_ISO, date_to=MONDAY_ISO, customer_name="Pera")
+    assert call(server, "join_waitlist", **args)[0]  # email je obavezan argument
+    assert call(server, "join_waitlist", email="", **args)[1].startswith("[invalid_input]")
+    assert call(server, "join_waitlist", email="nije-mejl", **args)[1].startswith("[invalid_input]")
 
 
 def test_otp_requests_are_limited_per_booking(server, world, db):

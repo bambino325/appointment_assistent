@@ -199,7 +199,7 @@ def _staff_payload(session: Session, appt: Appointment, tz: tzinfo) -> dict:
     return {
         "booking_reference": appt.booking_reference,
         "customer_name": appt.customer_name,
-        "customer_phone": appt.customer_phone,
+        "customer_email": appt.customer_email,
         "service": service.name if service else "",
         "barber": barber.first_name if barber else "",
         "when_sr": format_when_sr(local),
@@ -261,8 +261,8 @@ def _render_barber(p: dict, moved: bool) -> tuple[str, str]:
         if moved
         else "The Cut - otkazan termin / booking cancelled"
     )
-    phone = p.get("customer_phone")
-    customer = f"{p['customer_name']}{f' ({phone})' if phone else ''}"
+    email = p.get("customer_email")
+    customer = f"{p['customer_name']}{f' ({email})' if email else ''}"
     new_sr = f"Novi termin: {p['new_when_sr']}, frizer {p['new_barber']}\n" if moved else ""
     new_en = f"New time: {p['new_when_en']}, barber {p['new_barber']}\n" if moved else ""
     body = (

@@ -28,5 +28,4 @@ def booking_dict(appt: Appointment, session: Session, tz, with_customer: bool = 
     if with_customer:
         data["customer_name"] = appt.customer_name
         data["customer_email"] = appt.customer_email
-        data["customer_phone"] = appt.customer_phone
     return data

@@ -359,11 +359,10 @@ function ConfirmCard({ booking, lang, active, onSend }: { booking: Booking; lang
   const { chat: t, say } = dict(lang);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
-  const [phone, setPhone] = useState("");
 
   const onSubmit = (event: FormEvent) => {
     event.preventDefault();
-    onSend(say.confirm(name.trim(), email.trim(), phone.trim()));
+    onSend(say.confirm(name.trim(), email.trim()));
   };
 
   return (
@@ -387,21 +386,11 @@ function ConfirmCard({ booking, lang, active, onSend }: { booking: Booking; lang
           placeholder={t.email}
           type="email"
           autoComplete="email"
-          required={!phone.trim()}
+          required
           pattern=".+@.+\..+"
           maxLength={200}
           value={email}
           onChange={(e) => setEmail(e.target.value)}
-          disabled={!active}
-        />
-        <input
-          aria-label={t.phone}
-          placeholder={t.orPhone}
-          type="tel"
-          autoComplete="tel"
-          maxLength={30}
-          value={phone}
-          onChange={(e) => setPhone(e.target.value)}
           disabled={!active}
         />
       </div>

@@ -16,7 +16,7 @@ from app.core.booking import (
     expire_holds,
     hold_slot,
 )
-from app.core.errors import HoldExpired, InvalidState, NotAuthorized
+from app.core.errors import HoldExpired, InvalidInput, InvalidState, NotAuthorized
 from app.core.reminders import queue_due_reminders
 from app.core.waitlist import accept_offer, expire_past_entries, join_waitlist, offer_free_slots
 from app.db import get_db, get_session_factory
@@ -62,10 +62,8 @@ def booked(db, salon, start, created_at=LONG_AGO):
     return appt
 
 
-def wait(db, salon, name="Pera", email="pera@test.local", phone=None, **kwargs):
-    entry = join_waitlist(
-        db, salon[0].id, MONDAY, MONDAY, name, email=email, phone=phone, **kwargs
-    )
+def wait(db, salon, name="Pera", email="pera@test.local", **kwargs):
+    entry = join_waitlist(db, salon[0].id, MONDAY, MONDAY, name, email=email, **kwargs)
     db.commit()
     return entry
 
@@ -226,8 +224,14 @@ def test_offers_only_during_daytime(db, salon, hour, minute, sends):
     assert bool(offered) is sends
 
 
-def test_offer_respects_time_preference_and_skips_phone_only(db, salon):
-    wait(db, salon, email=None, phone="064 123 4567")
+def test_waitlist_requires_email(db, salon):
+    with pytest.raises(InvalidInput):
+        join_waitlist(db, salon[0].id, MONDAY, MONDAY, "Pera")
+    with pytest.raises(InvalidInput):
+        join_waitlist(db, salon[0].id, MONDAY, MONDAY, "Pera", email="nije-mejl")
+
+
+def test_offer_respects_time_preference(db, salon):
     wait(db, salon, name="Mika", email="mika@test.local", pref=TimePreference(time(12, 0), None))
     zika = wait(db, salon, name="Žika", email="zika@test.local")
 

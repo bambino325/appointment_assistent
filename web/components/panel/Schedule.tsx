@@ -57,7 +57,7 @@ export default function Schedule({ user }: { user: PanelUser }) {
         setNotice(
           result.customer_notified
             ? "Termin je otkazan. Mušterija i frizer su obavešteni mejlom."
-            : `Termin je otkazan. Mušterija nema email, pozovite je: ${appointment.customer_phone}.`,
+            : "Termin je otkazan. Mušterija nije obaveštena jer nema email adresu.",
         );
       }
     } catch (e) {
@@ -208,8 +208,6 @@ function AppointmentCard({ appointment: a, onAction }: { appointment: PanelAppoi
         <strong>{a.customer_name}</strong> · {serviceName(a.service)} · {formatPrice(a.price_eur)}
       </div>
       <div className="adm-muted">
-        {a.customer_phone && <a href={`tel:${a.customer_phone}`}>{a.customer_phone}</a>}
-        {a.customer_phone && a.customer_email && " · "}
         {a.customer_email}
         <br />
         {a.booking_reference}

@@ -93,8 +93,6 @@ const sr = {
     confirmTitle: "Potvrdite termin",
     fullName: "Ime i prezime",
     email: "Email",
-    phone: "Telefon",
-    orPhone: "ili telefon",
     confirm: "Potvrdi termin",
   },
   // Poruke koje dugmad šalju agentu. Počeci "Biram ...:" su i u api/app/agent/confirmation.py.
@@ -107,8 +105,7 @@ const sr = {
     anyBarber: "bilo koji",
     today: "danas",
     tomorrow: "sutra",
-    confirm: (name: string, email: string, phone: string) =>
-      `Da, potvrđujem. ${[`Ime: ${name}`, email && `email: ${email}`, phone && `telefon: ${phone}`].filter(Boolean).join(", ")}`,
+    confirm: (name: string, email: string) => `Da, potvrđujem. Ime: ${name}, email: ${email}`,
     decline: "Ne, odustajem",
   },
   manage: {
@@ -245,8 +242,6 @@ const en: Dict = {
     confirmTitle: "Confirm your booking",
     fullName: "Full name",
     email: "Email",
-    phone: "Phone",
-    orPhone: "or phone",
     confirm: "Confirm booking",
   },
   say: {
@@ -258,8 +253,7 @@ const en: Dict = {
     anyBarber: "any",
     today: "today",
     tomorrow: "tomorrow",
-    confirm: (name, email, phone) =>
-      `Yes, I confirm. ${[`Name: ${name}`, email && `email: ${email}`, phone && `phone: ${phone}`].filter(Boolean).join(", ")}`,
+    confirm: (name, email) => `Yes, I confirm. Name: ${name}, email: ${email}`,
     decline: "No, never mind",
   },
   manage: {

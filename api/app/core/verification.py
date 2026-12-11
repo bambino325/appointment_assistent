@@ -1,7 +1,7 @@
 """OTP provera kontakta i kratkotrajni "grant" za upravljanje rezervacijom.
 
 Mušterija bez linka (management tokena) dokazuje da je vlasnik rezervacije kodom koji
-stiže na email/telefon sa rezervacije. Posle toga dobija grant koji važi kratko.
+stiže na email sa rezervacije. Posle toga dobija grant koji važi kratko.
 Autorizaciju sprovodi backend; model samo prosleđuje vrednosti koje mu mušterija da.
 """
 
@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.core.availability import require_aware, utc_now
-from app.core.booking import authorize_by_token, normalize_phone
+from app.core.booking import authorize_by_token
 from app.core.errors import InvalidInput, NotAuthorized
 from app.models import (
     Appointment,
@@ -39,14 +39,11 @@ def _sign(message: str) -> str:
     return hmac.new(key, message.encode(), hashlib.sha256).hexdigest()
 
 
-def _normalize_contact(contact: str) -> tuple[str, NotifyVia]:
+def _normalize_contact(contact: str) -> str:
     contact = (contact or "").strip()
-    if "@" in contact:
-        return contact.lower(), NotifyVia.email
-    phone = normalize_phone(contact)
-    if phone is None:
-        raise InvalidInput("Potreban je email ili telefon sa rezervacije")
-    return phone, NotifyVia.sms
+    if "@" not in contact:
+        raise InvalidInput("Potreban je email sa rezervacije")
+    return contact.lower()
 
 
 def _find_confirmed(session: Session, booking_reference: str) -> Appointment | None:
@@ -59,8 +56,7 @@ def _find_confirmed(session: Session, booking_reference: str) -> Appointment | N
 
 
 def _contact_matches(appt: Appointment, contact: str) -> bool:
-    on_file = (appt.customer_email or "").lower(), appt.customer_phone or ""
-    return contact in on_file and contact != ""
+    return contact != "" and contact == (appt.customer_email or "").lower()
 
 
 def request_verification(
@@ -72,7 +68,7 @@ def request_verification(
     otkrivalo ko je zakazao.
     """
     now = require_aware(now, "now") if now is not None else utc_now()
-    contact, channel = _normalize_contact(contact)
+    contact = _normalize_contact(contact)
     appt = _find_confirmed(session, booking_reference)
     if appt is None or not _contact_matches(appt, contact):
         return
@@ -109,7 +105,7 @@ def request_verification(
         Notification(
             appointment_id=appt.id,
             recipient=contact,
-            channel=channel,
+            channel=NotifyVia.email,
             template="otp",
             payload={"code": code, "booking_reference": appt.booking_reference},
         )
@@ -130,7 +126,7 @@ def verify_code(
     brojač pokušaja sačuvao (inače bi rollback omogućio pogađanje koda).
     """
     now = require_aware(now, "now") if now is not None else utc_now()
-    contact, _ = _normalize_contact(contact)
+    contact = _normalize_contact(contact)
     appt = _find_confirmed(session, booking_reference)
     if appt is None:
         return None

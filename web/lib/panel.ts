@@ -10,7 +10,6 @@ export type PanelAppointment = Booking & {
   barber_id: number;
   customer_name: string | null;
   customer_email: string | null;
-  customer_phone: string | null;
   can_cancel: boolean;
   can_mark_no_show: boolean;
 };

@@ -96,10 +96,10 @@ def auth(employee) -> dict[str, str]:
     return {"Authorization": f"Bearer {create_token(employee)}"}
 
 
-def book(db, world, barber=None, start=None, email="pera@test.local", phone=None) -> Appointment:
+def book(db, world, barber=None, start=None, email="pera@test.local") -> Appointment:
     barber = barber or world.ana
     hold = hold_slot(db, world.service.id, barber.id, start or local(MONDAY, 10), now=NOW)
-    appt = confirm_booking(db, hold.id, "Pera", email, phone, now=NOW).appointment
+    appt = confirm_booking(db, hold.id, "Pera", email, now=NOW).appointment
     db.commit()
     return appt
 
@@ -251,15 +251,14 @@ def test_admin_cancel_ignores_cutoff_and_notifies_customer_and_barber(client, db
     assert sorted(m["To"] for m in FakeSMTP.sent) == ["ana@test.local", "pera@test.local"]
 
 
-def test_admin_cancel_of_phone_only_customer_says_nobody_was_emailed(client, db, world):
-    appt = book(db, world, email=None, phone="0641234567")
+def test_barber_email_shows_the_customer_email(client, db, world):
+    appt = book(db, world)
 
     response = client.post(f"/panel/appointments/{appt.id}/cancel", headers=auth(world.admin))
 
-    assert response.json()["customer_notified"] is False
-    assert response.json()["appointment"]["customer_phone"] == "+381641234567"
-    assert [m["To"] for m in FakeSMTP.sent] == ["ana@test.local"]
-    assert "+381641234567" in FakeSMTP.sent[0].get_content()
+    assert "customer_phone" not in response.json()["appointment"]
+    barber_mail = next(m for m in FakeSMTP.sent if m["To"] == "ana@test.local")
+    assert "Pera (pera@test.local)" in barber_mail.get_content()
 
 
 def test_cannot_cancel_finished_appointment(db, world):

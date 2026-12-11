@@ -48,6 +48,28 @@ def name_was_given(name: str, messages: list[str]) -> bool:
     return _words(name)[1] <= said
 
 
+def email_was_confirmed(email: str | None, messages: list[dict]) -> bool:
+    """Da li je mušterija potvrdila email (glasovni kanal, jer STT lako pogreši).
+
+    Email je potvrđen kad ga je asistent ispisao u svojoj poruci, a PRVA sledeća poruka mušterije
+    izričito pristaje. Ispravljen email ne prolazi dok ga asistent ponovo ne ispiše i dok mušterija
+    ne pristane. `messages` je istorija pre trenutnog kruga.
+    """
+    wanted = (email or "").strip().casefold()
+    if not wanted:
+        return True  # nema šta da se potvrdi; sam alat odbija prazan email
+    for i, message in enumerate(messages):
+        content = message.get("content")
+        if message.get("role") != "assistant" or not isinstance(content, str):
+            continue
+        if wanted not in content.casefold():
+            continue
+        answer = next((m for m in messages[i + 1 :] if m.get("role") == "user"), None)
+        if answer and isinstance(answer.get("content"), str) and is_agreement(answer["content"]):
+            return True
+    return False
+
+
 def is_decline(text: str) -> bool:
     folded, words = _words(text)
     return bool(words & _DECLINE_WORDS) or any(p in folded for p in _DECLINE_PHRASES)

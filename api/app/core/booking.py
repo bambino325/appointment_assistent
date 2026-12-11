@@ -36,11 +36,9 @@ from app.models import (
 )
 from app.notifications import queue_barber_email
 
-DEFAULT_COUNTRY_CODE = "381"  # lokalni brojevi (06x...) se tumače kao srpski
 _REFERENCE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # bez O/0/I/1
 _EXCLUSION_VIOLATION = "23P01"
 _EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
-_E164_RE = re.compile(r"^\+[1-9]\d{7,14}$")
 
 
 @dataclass(frozen=True)
@@ -130,20 +128,18 @@ def confirm_booking(
     hold_id: int,
     name: str,
     email: str | None = None,
-    phone: str | None = None,
     now: datetime | None = None,
     offer_token: str | None = None,
 ) -> BookingResult:
     now = require_aware(now, "now") if now is not None else utc_now()
     name = (name or "").strip()
-    email = (email or "").strip() or None
-    phone = normalize_phone(phone)
+    email = (email or "").strip()
     if not name or len(name) > 200:
         raise InvalidInput("Ime je obavezno (najviše 200 karaktera)")
-    if email is not None and not _EMAIL_RE.match(email):
+    if not email:
+        raise InvalidInput("Email je obavezan")
+    if not _EMAIL_RE.match(email):
         raise InvalidInput("Email adresa nije ispravna")
-    if email is None and phone is None:
-        raise InvalidInput("Potreban je email ili telefon")
 
     appt = session.get(Appointment, hold_id, with_for_update=True, populate_existing=True)
     # Hold sa tokenom je ponuda sa liste čekanja: bez tog tokena je kao da ne postoji.
@@ -163,8 +159,7 @@ def confirm_booking(
     token, token_hash = _issue_token()
     appt.customer_name = name
     appt.customer_email = email
-    appt.customer_phone = phone
-    appt.notify_via = NotifyVia.email if email else NotifyVia.sms
+    appt.notify_via = NotifyVia.email
     appt.management_token_hash = token_hash
     appt.status = AppointmentStatus.confirmed
     appt.hold_expires_at = None
@@ -261,7 +256,6 @@ def reschedule_booking(
                 now=now,
                 customer_name=appointment.customer_name,
                 customer_email=appointment.customer_email,
-                customer_phone=appointment.customer_phone,
                 notify_via=appointment.notify_via,
                 price_snapshot=appointment.price_snapshot,
                 management_token_hash=token_hash,
@@ -360,16 +354,3 @@ def _issue_token() -> tuple[str, str]:
 
 def _hash_token(token: str | None) -> str:
     return hashlib.sha256((token or "").encode()).hexdigest()
-
-
-def normalize_phone(phone: str | None) -> str | None:
-    if phone is None or not phone.strip():
-        return None
-    digits = re.sub(r"[\s().-]", "", phone.strip())
-    if digits.startswith("00"):
-        digits = "+" + digits[2:]
-    elif digits.startswith("0"):
-        digits = f"+{DEFAULT_COUNTRY_CODE}{digits[1:]}"
-    if not _E164_RE.match(digits):
-        raise InvalidInput("Broj telefona nije ispravan (npr. +38164 123 4567)")
-    return digits

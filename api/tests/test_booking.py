@@ -62,43 +62,33 @@ def test_hold_then_confirm(db, world):
     assert hold.end_at == local(MONDAY, 10, 30)
     assert hold.blocked_until == local(MONDAY, 10, 40)
 
-    result = confirm_booking(
-        db, hold.id, "  Pera Perić ", email="pera@test.local", phone="064 123-4567", now=NOW
-    )
+    result = confirm_booking(db, hold.id, "  Pera Perić ", email="pera@test.local", now=NOW)
     appt = result.appointment
 
     assert appt.status == AppointmentStatus.confirmed
     assert appt.hold_expires_at is None
     assert re.fullmatch(r"TC-[A-HJ-NP-Z2-9]{6}", appt.booking_reference)
     assert appt.customer_name == "Pera Perić"
-    assert appt.customer_phone == "+381641234567"
+    assert appt.customer_email == "pera@test.local"
+    assert appt.customer_phone is None
     assert appt.notify_via == NotifyVia.email
     assert appt.management_token_hash and appt.management_token_hash != result.management_token
     assert authorize_by_token(db, appt.booking_reference, result.management_token) is appt
 
 
-def test_confirm_requires_name_and_valid_contact(db, world):
+def test_confirm_requires_name_and_valid_email(db, world):
     service, barber = world
     hold = hold_slot(db, service.id, barber.id, local(MONDAY, 10), now=NOW)
 
     with pytest.raises(InvalidInput):
-        confirm_booking(db, hold.id, "Pera", now=NOW)  # nema kontakta
+        confirm_booking(db, hold.id, "Pera", now=NOW)  # email je obavezan
+    with pytest.raises(InvalidInput):
+        confirm_booking(db, hold.id, "Pera", email="  ", now=NOW)
     with pytest.raises(InvalidInput):
         confirm_booking(db, hold.id, "Pera", email="nije-mejl", now=NOW)
     with pytest.raises(InvalidInput):
-        confirm_booking(db, hold.id, "Pera", phone="12", now=NOW)
-    with pytest.raises(InvalidInput):
         confirm_booking(db, hold.id, "  ", email="pera@test.local", now=NOW)
     assert status_in_db(db, hold.id) == AppointmentStatus.held
-
-
-def test_phone_only_booking_uses_sms(db, world):
-    service, barber = world
-    hold = hold_slot(db, service.id, barber.id, local(MONDAY, 10), now=NOW)
-
-    result = confirm_booking(db, hold.id, "Pera", phone="+38164 1234567", now=NOW)
-
-    assert result.appointment.notify_via == NotifyVia.sms
 
 
 def test_confirm_expired_unknown_or_repeated(db, world):

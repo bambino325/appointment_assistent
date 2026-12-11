@@ -1,8 +1,8 @@
 """Lista čekanja: upis, ponude slobodnih termina po redu upisa i prihvatanje ponude.
 
 Ponuda je hold koji traje `waitlist_offer_ttl` i potvrđuje se tokenom iz mejla. Ko ne prihvati
-na vreme ispada sa liste (`expire_holds`). Upisi samo sa telefonom ne dobijaju ponude jer SMS
-kanal još ne postoji. Periodično pozivanje radi worker.
+na vreme ispada sa liste (`expire_holds`). Kontakt mušterije je samo email. Periodično
+pozivanje radi worker.
 """
 
 import re
@@ -18,7 +18,6 @@ from app.core.booking import (
     confirm_booking,
     expire_holds,
     hold_offer,
-    normalize_phone,
 )
 from app.core.errors import InvalidInput, NotAuthorized, NotFound, SlotUnavailable
 from app.core.settings_store import load_booking_settings
@@ -41,19 +40,17 @@ def join_waitlist(
     date_to: date,
     name: str,
     email: str | None = None,
-    phone: str | None = None,
     employee_id: int | None = None,
     pref: TimePreference | None = None,
 ) -> WaitlistEntry:
     name = (name or "").strip()
-    email = (email or "").strip() or None
-    phone = normalize_phone(phone)
+    email = (email or "").strip()
     if not name:
         raise InvalidInput("Ime je obavezno")
-    if email is not None and not _EMAIL_RE.match(email):
+    if not email:
+        raise InvalidInput("Email je obavezan")
+    if not _EMAIL_RE.match(email):
         raise InvalidInput("Email adresa nije ispravna")
-    if email is None and phone is None:
-        raise InvalidInput("Potreban je email ili telefon")
     if date_to < date_from:
         raise InvalidInput("date_to ne sme biti pre date_from")
     service = session.get(Service, service_id)
@@ -77,7 +74,6 @@ def join_waitlist(
         ),
         contact_name=name,
         contact_email=email,
-        contact_phone=phone,
     )
     session.add(entry)
     session.flush()
@@ -184,7 +180,6 @@ def accept_offer(session: Session, token: str, now: datetime | None = None) -> B
         appt.id,
         entry.contact_name or "",
         entry.contact_email,
-        entry.contact_phone,
         now=now,
         offer_token=token.strip(),
     )

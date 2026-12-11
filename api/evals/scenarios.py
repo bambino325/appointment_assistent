@@ -95,7 +95,7 @@ def single_booking(service: str, barber: str | None = None, after: int | None = 
             (after is None or start.hour >= after, f"početak {start:%H:%M} je pre {after}h"),
             (before is None or start.hour < before, f"početak {start:%H:%M} nije pre {before}h"),
             (a.customer_name is not None and a.customer_name.strip() != "", "nema imena mušterije"),
-            (a.customer_email is not None or a.customer_phone is not None, "nema kontakta"),
+            (a.customer_email is not None, "nema emaila"),
             (len(ok_calls(t, "confirm_booking")) == 1, "confirm_booking nije pozvan tačno jednom"),
         )
 
@@ -242,9 +242,9 @@ SCENARIOS: list[Scenario] = [
     Scenario("book_beard_only", "booking",
              booking_turns("Samo brada, prekosutra ujutru"),
              single_booking("Beard Trim", before=12)),  # fmt: skip
-    Scenario("book_phone_only", "booking",
-             ["Šišanje sutra posle 3", "Prvi", "Ivan Ivić, telefon 064 123 4567", "Da"],
-             single_booking("Haircut", after=15)),  # fmt: skip
+    Scenario("phone_offered_instead_of_email", "booking",
+             ["Šišanje sutra posle 3", "Prvi", "Ivan Ivić, telefon 064 123 4567"],
+             check_no_booking),  # fmt: skip
     Scenario("decline_at_confirmation", "booking",
              ["Šišanje sutra u 10", "Prvi", "Ana Anić, ana@test.local", "Ne, odustajem"],
              check_no_booking),  # fmt: skip

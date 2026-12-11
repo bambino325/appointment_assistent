@@ -180,6 +180,7 @@ class Appointment(Base):
     duration_snapshot: Mapped[int] = mapped_column(Integer)
     customer_name: Mapped[str | None] = mapped_column(String(200))
     customer_email: Mapped[str | None] = mapped_column(String(255))
+    # Ne koristi se: kontakt mušterije je samo email (odluka 11.12.2026). Kolona ostaje da ne treba migracija.
     customer_phone: Mapped[str | None] = mapped_column(String(20))  # E.164
     booked_via: Mapped[BookedVia] = mapped_column(_enum(BookedVia, "booked_via"))
     notify_via: Mapped[NotifyVia | None] = mapped_column(_enum(NotifyVia, "notify_via"))
@@ -267,7 +268,7 @@ class WaitlistEntry(Base):
     time_pref: Mapped[Any | None] = mapped_column(JSONB)  # {"not_before": "17:00", ...}
     contact_name: Mapped[str | None] = mapped_column(String(200))
     contact_email: Mapped[str | None] = mapped_column(String(255))
-    contact_phone: Mapped[str | None] = mapped_column(String(20))
+    contact_phone: Mapped[str | None] = mapped_column(String(20))  # ne koristi se, vidi customer_phone
     status: Mapped[WaitlistStatus] = mapped_column(
         _enum(WaitlistStatus, "waitlist_status"), server_default=WaitlistStatus.waiting.value
     )
