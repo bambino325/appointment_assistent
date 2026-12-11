@@ -50,5 +50,6 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
       - run: npm ci
-      - run: npx tsc --noEmit
+      # Build prvi: on pravi next-env.d.ts (nije u repou) bez kog tsc ne zna za uvoz .css fajlova.
       - run: npm run build
+      - run: npx tsc --noEmit
