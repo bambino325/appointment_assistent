@@ -29,25 +29,42 @@ services:
     ports:
       - "127.0.0.1:${ADMINER_PORT:-8080}:8080"
 
-  # API u kontejneru je opciono: `docker compose --profile api up`.
-  # Za svakodnevni rad API se pokreće lokalno sa `uv run` (uz reload).
+  # Ceo sistem u kontejnerima: `docker compose --profile app up --build`.
+  # Za svakodnevni rad API i web se pokreću lokalno (`uv run`, `npm run dev`) uz reload.
+  # Model (Ollama) radi nativno na računaru, pa mu kontejner pristupa preko host.docker.internal.
   api:
-    profiles: ["api"]
+    profiles: ["app"]
     build: ./api
+    # Migracije i početni podaci (idempotentno) pri svakom pokretanju.
+    command:
+      - sh
+      - -c
+      - alembic upgrade head && python -m app.seed && uvicorn app.main:app --host 0.0.0.0 --port 8000
     environment:
       APP_ENV: ${APP_ENV:-development}
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-appointments}:${POSTGRES_PASSWORD:-appointments}@postgres:5432/${POSTGRES_DB:-appointments}
       SMTP_HOST: mailpit
       SMTP_PORT: "1025"
+      WEB_BASE_URL: ${WEB_BASE_URL:-http://localhost:3000}
+      # Poseban naziv, da LLM_BASE_URL iz .env (localhost, za lokalni rad) ne prepiše adresu.
+      LLM_BASE_URL: ${DOCKER_LLM_BASE_URL:-http://host.docker.internal:11434/v1}
+      LLM_MODEL: ${LLM_MODEL:-qwen3.5:4b}
+    extra_hosts:
+      - "host.docker.internal:host-gateway" # na Linux-u; Docker Desktop to već ima
     ports:
       - "8000:8000"
     depends_on:
       postgres:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
 
   # Podsetnici, lista čekanja, istek hold-ova i outbox (isti image kao API).
   worker:
-    profiles: ["api"]
+    profiles: ["app"]
     build: ./api
     command: ["python", "-m", "app.worker"]
     environment:
@@ -57,7 +74,17 @@ services:
       SMTP_PORT: "1025"
       WEB_BASE_URL: ${WEB_BASE_URL:-http://localhost:3000}
     depends_on:
-      postgres:
+      api:
+        condition: service_healthy # čeka migracije
+
+  # Sajt, chat i panel. Pregledač zove API na http://localhost:8000.
+  web:
+    profiles: ["app"]
+    build: ./web
+    ports:
+      - "3000:3000"
+    depends_on:
+      api:
         condition: service_healthy
 
 volumes:

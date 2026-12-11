@@ -46,7 +46,10 @@ npm run dev
 
 Zaustavljanje: `docker compose down` (podaci ostaju u volumenu; `docker compose down -v` ih briše).
 
-API i worker se opciono mogu pokrenuti i u kontejnerima: `docker compose --profile api up --build`.
+Ceo sistem (API, worker i web) se opciono može pokrenuti i u kontejnerima:
+`docker compose --profile app up --build`. API sam primeni migracije i seed. Ollama i dalje radi
+nativno na računaru; kontejner joj pristupa na `host.docker.internal:11434`
+(`DOCKER_LLM_BASE_URL` u `.env` menja tu adresu).
 
 ## Baza i testovi
 
