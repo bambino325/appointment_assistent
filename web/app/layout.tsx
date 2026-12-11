@@ -1,14 +1,16 @@
 import type { ReactNode } from "react";
+import { dict } from "@/lib/i18n";
+import { getLang } from "@/lib/lang";
 import "./globals.css";
 
-export const metadata = {
-  title: "The Cut - frizerski salon",
-  description: "Zakažite šišanje ili brijanje brade uz pomoć AI asistenta.",
-};
+export async function generateMetadata() {
+  const { title, description } = dict(await getLang()).meta;
+  return { title, description };
+}
 
-export default function RootLayout({ children }: { children: ReactNode }) {
+export default async function RootLayout({ children }: { children: ReactNode }) {
   return (
-    <html lang="sr">
+    <html lang={await getLang()}>
       <body>{children}</body>
     </html>
   );

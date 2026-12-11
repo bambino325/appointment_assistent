@@ -4,15 +4,17 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { api, ApiError, ManagedBooking, Slot } from "@/lib/api";
 import { dayKey, formatDay, formatPrice, formatTime, formatWhen, serviceName } from "@/lib/format";
+import { dict, errorText, Lang } from "@/lib/i18n";
 
 type Mode = "view" | "confirm-cancel" | "pick-slot" | "confirm-move";
 
-export default function ManageBooking({ token }: { token: string }) {
+export default function ManageBooking({ token, lang }: { token: string; lang: Lang }) {
+  const { manage: t, fields } = dict(lang);
   const router = useRouter();
   const [booking, setBooking] = useState<ManagedBooking | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<unknown>(null);
   const [notFound, setNotFound] = useState(false);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<"cancelled" | "moved" | null>(null);
   const [mode, setMode] = useState<Mode>("view");
   const [slots, setSlots] = useState<Slot[] | null>(null);
   const [chosen, setChosen] = useState<Slot | null>(null);
@@ -22,7 +24,7 @@ export default function ManageBooking({ token }: { token: string }) {
     api
       .booking(token)
       .then(setBooking)
-      .catch((e: ApiError) => (e.status === 404 ? setNotFound(true) : setError(e.message)));
+      .catch((e: ApiError) => (e.status === 404 ? setNotFound(true) : setError(e)));
   }, [token]);
 
   async function run(action: () => Promise<void>) {
@@ -31,7 +33,7 @@ export default function ManageBooking({ token }: { token: string }) {
     try {
       await action();
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : "Došlo je do greške. Pokušajte ponovo.");
+      setError(e);
     } finally {
       setWorking(false);
     }
@@ -40,7 +42,7 @@ export default function ManageBooking({ token }: { token: string }) {
   const cancel = () =>
     run(async () => {
       setBooking(await api.cancel(token));
-      setNotice("Termin je otkazan.");
+      setNotice("cancelled");
       setMode("view");
     });
 
@@ -54,7 +56,7 @@ export default function ManageBooking({ token }: { token: string }) {
     run(async () => {
       if (!chosen) return;
       const moved = await api.reschedule(token, chosen);
-      setNotice("Termin je pomeren. Novi link za upravljanje je poslat na vaš email.");
+      setNotice("moved");
       setMode("view");
       setChosen(null);
       setBooking(moved);
@@ -66,65 +68,64 @@ export default function ManageBooking({ token }: { token: string }) {
   if (notFound)
     return (
       <div className="panel">
-        <h1>Rezervacija nije pronađena</h1>
-        <p className="sub">Link nije ispravan ili više ne važi. Proverite poslednji mejl koji ste dobili od nas.</p>
+        <h1>{t.notFound}</h1>
+        <p className="sub">{t.notFoundText}</p>
       </div>
     );
   if (!booking)
-    return <div className="panel">{error ? <div className="notice error">{error}</div> : <p className="sub">Učitavanje…</p>}</div>;
+    return <div className="panel">{error ? <div className="notice error">{errorText(error, lang)}</div> : <p className="sub">{t.loading}</p>}</div>;
 
   const cancelled = booking.status === "cancelled";
   return (
     <div className="panel">
-      <h1>Vaša rezervacija</h1>
+      <h1>{t.title}</h1>
       <p className="sub">
-        <span className={`status ${cancelled ? "cancelled" : ""}`}>{cancelled ? "Otkazano" : statusLabel(booking.status)}</span>
+        <span className={`status ${cancelled ? "cancelled" : ""}`}>{t.status[booking.status]}</span>
       </p>
-      {notice && <div className="notice ok">{notice}</div>}
-      {error && <div className="notice error">{error}</div>}
+      {notice && <div className="notice ok">{t[notice]}</div>}
+      {error ? <div className="notice error">{errorText(error, lang)}</div> : null}
 
       <dl className="detail">
-        <dt>Usluga</dt>
-        <dd>{serviceName(booking.service)}</dd>
-        <dt>Frizer</dt>
+        <dt>{fields.service}</dt>
+        <dd>{serviceName(booking.service, lang)}</dd>
+        <dt>{fields.barber}</dt>
         <dd>{booking.barber}</dd>
-        <dt>Termin</dt>
-        <dd>{formatWhen(booking.start_at)}</dd>
-        <dt>Cena</dt>
+        <dt>{fields.when}</dt>
+        <dd>{formatWhen(booking.start_at, lang)}</dd>
+        <dt>{fields.price}</dt>
         <dd>{formatPrice(booking.price_eur)}</dd>
-        <dt>Ime</dt>
+        <dt>{fields.name}</dt>
         <dd>{booking.customer_name}</dd>
-        <dt>Referenca</dt>
+        <dt>{fields.reference}</dt>
         <dd>{booking.booking_reference}</dd>
       </dl>
 
       {booking.status === "confirmed" && !booking.can_change && (
         <div className="notice">
-          Termin se može otkazati ili pomeriti najkasnije {formatCutoff(booking.cutoff_minutes)} pre početka. Za izmenu nas
-          kontaktirajte direktno.
+          {t.tooLate(formatCutoff(booking.cutoff_minutes))}
         </div>
       )}
 
       {booking.can_change && mode === "view" && (
         <div className="actions">
           <button className="btn gold" onClick={openPicker} disabled={working}>
-            Pomeri termin
+            {t.move}
           </button>
           <button className="btn danger" onClick={() => setMode("confirm-cancel")} disabled={working}>
-            Otkaži termin
+            {t.cancel}
           </button>
         </div>
       )}
 
       {mode === "confirm-cancel" && (
         <>
-          <div className="notice">Da li ste sigurni da želite da otkažete ovaj termin?</div>
+          <div className="notice">{t.askCancel}</div>
           <div className="actions">
             <button className="btn danger" onClick={cancel} disabled={working}>
-              Da, otkaži termin
+              {t.yesCancel}
             </button>
             <button className="btn" onClick={() => setMode("view")} disabled={working}>
-              Ne, zadrži
+              {t.keep}
             </button>
           </div>
         </>
@@ -132,9 +133,10 @@ export default function ManageBooking({ token }: { token: string }) {
 
       {mode === "pick-slot" && (
         <>
-          <h2 style={{ fontSize: "1.1rem", margin: "6px 0 0" }}>Izaberite novi termin</h2>
+          <h2 style={{ fontSize: "1.1rem", margin: "6px 0 0" }}>{t.pickNew}</h2>
           <SlotPicker
             slots={slots ?? []}
+            lang={lang}
             onPick={(slot) => {
               setChosen(slot);
               setMode("confirm-move");
@@ -142,7 +144,7 @@ export default function ManageBooking({ token }: { token: string }) {
           />
           <div className="actions" style={{ marginTop: 18 }}>
             <button className="btn" onClick={() => setMode("view")}>
-              Nazad
+              {t.back}
             </button>
           </div>
         </>
@@ -151,14 +153,14 @@ export default function ManageBooking({ token }: { token: string }) {
       {mode === "confirm-move" && chosen && (
         <>
           <div className="notice">
-            Pomeriti termin na <strong>{formatWhen(chosen.start_at)}</strong> kod frizera {chosen.barber}?
+            {t.askMove} <strong>{formatWhen(chosen.start_at, lang)}</strong> {t.withBarber} {chosen.barber}?
           </div>
           <div className="actions">
             <button className="btn gold" onClick={move} disabled={working}>
-              Da, pomeri termin
+              {t.yesMove}
             </button>
             <button className="btn" onClick={() => setMode("pick-slot")} disabled={working}>
-              Izaberi drugi
+              {t.pickOther}
             </button>
           </div>
         </>
@@ -167,9 +169,9 @@ export default function ManageBooking({ token }: { token: string }) {
   );
 }
 
-function SlotPicker({ slots, onPick }: { slots: Slot[]; onPick: (slot: Slot) => void }) {
+function SlotPicker({ slots, lang, onPick }: { slots: Slot[]; lang: Lang; onPick: (slot: Slot) => void }) {
   if (slots.length === 0)
-    return <p className="sub" style={{ marginTop: 12 }}>Trenutno nema slobodnih termina u narednih 14 dana.</p>;
+    return <p className="sub" style={{ marginTop: 12 }}>{dict(lang).manage.noSlots}</p>;
 
   const byDay = new Map<string, Slot[]>();
   for (const slot of slots) {
@@ -180,7 +182,7 @@ function SlotPicker({ slots, onPick }: { slots: Slot[]; onPick: (slot: Slot) => 
     <>
       {[...byDay.entries()].map(([key, daySlots]) => (
         <div className="day-group" key={key}>
-          <h3>{formatDay(daySlots[0].start_at)}</h3>
+          <h3>{formatDay(daySlots[0].start_at, lang)}</h3>
           <div className="slot-grid">
             {daySlots.map((slot) => (
               <button className="btn" key={`${slot.barber_id}-${slot.start_at}`} onClick={() => onPick(slot)}>
@@ -193,10 +195,6 @@ function SlotPicker({ slots, onPick }: { slots: Slot[]; onPick: (slot: Slot) => 
       ))}
     </>
   );
-}
-
-function statusLabel(status: ManagedBooking["status"]): string {
-  return { held: "Na čekanju", confirmed: "Potvrđeno", cancelled: "Otkazano", completed: "Završeno", no_show: "Nije se pojavio" }[status];
 }
 
 function formatCutoff(minutes: number): string {

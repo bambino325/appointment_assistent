@@ -54,6 +54,7 @@ export class ApiError extends Error {
   constructor(
     public status: number,
     message: string,
+    public code?: string,
   ) {
     super(message);
   }
@@ -73,19 +74,21 @@ async function send(path: string, init?: RequestInit): Promise<Response> {
       headers: { "Content-Type": "application/json", ...init?.headers },
     });
   } catch {
-    throw new ApiError(0, "Server trenutno nije dostupan. Pokušajte ponovo.");
+    throw new ApiError(0, "Server trenutno nije dostupan. Pokušajte ponovo.", "offline");
   }
   if (!response.ok) {
     let detail = "Došlo je do greške. Pokušajte ponovo.";
+    let code: string | undefined;
     try {
       const body = await response.json();
+      if (typeof body.code === "string") code = body.code;
       if (typeof body.detail === "string") detail = body.detail;
       // Pydantic greške validacije dolaze kao lista; dovoljno je imenovati prvo sporno polje.
       else if (Array.isArray(body.detail)) detail = `Proverite unos: ${body.detail[0]?.loc?.at(-1) ?? "podaci"}.`;
     } catch {
       // telo nije JSON: ostaje opšta poruka
     }
-    throw new ApiError(response.status, detail);
+    throw new ApiError(response.status, detail, code);
   }
   return response;
 }
@@ -116,7 +119,7 @@ async function chatStream(
       onProgress(event);
     }
   }
-  throw new ApiError(0, "Veza je prekinuta pre kraja odgovora. Pokušajte ponovo.");
+  throw new ApiError(0, "Veza je prekinuta pre kraja odgovora. Pokušajte ponovo.", "interrupted");
 }
 
 export const api = {

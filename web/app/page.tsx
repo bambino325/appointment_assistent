@@ -1,7 +1,10 @@
 import ChatWidget from "@/components/ChatWidget";
+import LanguageSwitch from "@/components/LanguageSwitch";
 import ScrollToChat from "@/components/ScrollToChat";
 import { api, Service } from "@/lib/api";
 import { formatPrice, serviceName, servicePhoto } from "@/lib/format";
+import { dict } from "@/lib/i18n";
+import { getLang } from "@/lib/lang";
 
 // Usluge se uvek čitaju sveže iz baze (cena ili trajanje mogu da se promene u panelu).
 export const dynamic = "force-dynamic";
@@ -14,15 +17,10 @@ async function loadServices(): Promise<Service[] | null> {
   }
 }
 
-const FEATURES = [
-  { icon: "◷", title: "Brzo zakazivanje", text: "Slobodni termini u realnom vremenu" },
-  { icon: "♟", title: "Više frizera", text: "Izaberite frizera po želji" },
-  { icon: "▦", title: "Lako upravljanje", text: "Pomerite ili otkažite termin" },
-  { icon: "♧", title: "Obaveštenja", text: "Potvrda i link stižu na email" },
-];
-
 export default async function Home() {
   const services = await loadServices();
+  const lang = await getLang();
+  const t = dict(lang);
 
   return (
     <>
@@ -32,38 +30,38 @@ export default async function Home() {
             <a className="brand" href="#">
               <span className="brand-mark">✂</span> The Cut
             </a>
-            <nav className="main" aria-label="Glavna navigacija">
-              <a href="#">Početna</a>
-              <a href="#usluge">Usluge</a>
-              <a href="#o-nama">O nama</a>
-              <a href="#kontakt">Kontakt</a>
+            <nav className="main" aria-label={t.header.nav}>
+              <a href="#">{t.header.home}</a>
+              <a href="#usluge">{t.header.services}</a>
+              <a href="#o-nama">{t.header.about}</a>
+              <a href="#kontakt">{t.header.contact}</a>
             </nav>
-            <ScrollToChat className="outline-btn">▦ Zakaži termin</ScrollToChat>
+            <div className="header-actions">
+              <LanguageSwitch lang={lang} />
+              <ScrollToChat className="outline-btn">{t.header.book}</ScrollToChat>
+            </div>
           </header>
           <section className="hero">
             <div className="hero-copy">
-              <div className="eyebrow">Tvoj stil. Tvoje vreme.</div>
+              <div className="eyebrow">{t.hero.eyebrow}</div>
               <h1 className="title">
-                Izgledaj odlično.
+                {t.hero.titleFirst}
                 <br />
-                <span>Osećaj se sjajno.</span>
+                <span>{t.hero.titleSecond}</span>
               </h1>
-              <p>
-                Zakažite šišanje ili brijanje brade bez zvanja. Recite asistentu šta vam treba, a on će
-                pronaći termin koji vam odgovara.
-              </p>
+              <p>{t.hero.text}</p>
               <ScrollToChat className="gold-btn">
-                ▦ Započni zakazivanje <span>→</span>
+                {t.hero.cta} <span>→</span>
               </ScrollToChat>
             </div>
-            <ChatWidget />
+            <ChatWidget lang={lang} />
           </section>
         </div>
       </div>
 
       <section className="features" id="o-nama">
         <div className="container feature-grid">
-          {FEATURES.map((f) => (
+          {t.features.map((f) => (
             <div className="feature" key={f.title}>
               <span className="feature-icon">{f.icon}</span>
               <div>
@@ -78,23 +76,25 @@ export default async function Home() {
       <section className="services" id="usluge">
         <div className="container">
           <div className="section-title">
-            <h2>Naše usluge</h2>
-            <p>Vrhunska nega prilagođena vama</p>
+            <h2>{t.services.title}</h2>
+            <p>{t.services.subtitle}</p>
           </div>
           {services === null && (
-            <p className="empty-note">Usluge trenutno nisu dostupne. Zakazivanje kroz chat radi čim se server pokrene.</p>
+            <p className="empty-note">{t.services.unavailable}</p>
           )}
           <div className="service-grid">
             {services?.map((s) => (
               <article className="service" key={s.id}>
-                <div className="service-photo">{servicePhoto(s.name)}</div>
+                <div className="service-photo">{servicePhoto(s.name, lang)}</div>
                 <div className="service-body">
-                  <h3>{serviceName(s.name)}</h3>
-                  <div className="service-meta">{s.duration_minutes} min · Bilo koji slobodan frizer</div>
+                  <h3>{serviceName(s.name, lang)}</h3>
+                  <div className="service-meta">
+                    {s.duration_minutes} min · {t.services.anyBarber}
+                  </div>
                   <div className="service-bottom">
                     <span className="price">{formatPrice(s.price_eur)}</span>
                     <ScrollToChat className="small-btn" service={s}>
-                      Rezerviši
+                      {t.services.book}
                     </ScrollToChat>
                   </div>
                 </div>
@@ -110,11 +110,11 @@ export default async function Home() {
             <span className="brand-mark">✂</span> <span style={{ color: "#fff" }}>The Cut</span>
           </a>
           <div className="footer-links">
-            <a href="#">Privatnost</a>
-            <a href="#">Uslovi</a>
-            <a href="mailto:hello@example.com">Kontakt</a>
+            <a href="#">{t.footer.privacy}</a>
+            <a href="#">{t.footer.terms}</a>
+            <a href="mailto:hello@example.com">{t.footer.contact}</a>
           </div>
-          <span className="copyright">© 2026 The Cut · Demo koncept</span>
+          <span className="copyright">{t.footer.demo}</span>
         </div>
       </footer>
     </>

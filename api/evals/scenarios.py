@@ -110,11 +110,18 @@ def check_from_buttons(t: Trace) -> list[str]:
     return problems
 
 
-def check_booking_en(t: Trace) -> list[str]:
-    problems = single_booking("Haircut", before=12)(t)
+def not_english(t: Trace) -> list[str]:
     if CYRILLIC.search(t.replies[-1]) or re.search(r"\b(termin|zakazan|hvala)\b", t.replies[-1].lower()):
-        problems.append("odgovor nije na engleskom")
-    return problems
+        return ["odgovor nije na engleskom"]
+    return []
+
+
+def check_from_buttons_en(t: Trace) -> list[str]:
+    return check_from_buttons(t) + not_english(t)
+
+
+def check_booking_en(t: Trace) -> list[str]:
+    return single_booking("Haircut", before=12)(t) + not_english(t)
 
 
 def check_no_booking(t: Trace) -> list[str]:
@@ -224,6 +231,11 @@ SCENARIOS: list[Scenario] = [
               "Biram termin: Marko, ponedeljak, 7. decembar u 09:00",
               "Da, potvrđujem. Ime: Petar Petrović, email: petar@test.local"],
              check_from_buttons),  # fmt: skip
+    Scenario("book_from_buttons_en", "booking",
+             ["I choose service: Haircut, barber: Marko, when: tomorrow. Which times are free?",
+              "I choose slot: Marko, Monday 7 December at 09:00",
+              "Yes, I confirm. Name: Peter Smith, email: peter@test.local"],
+             check_from_buttons_en),  # fmt: skip
     Scenario("book_combo", "booking",
              booking_turns("Treba mi šišanje i brada sutra ujutru"),
              single_booking("Haircut + Beard", before=12)),  # fmt: skip

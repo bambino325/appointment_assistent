@@ -3,11 +3,13 @@
 import { useEffect, useState } from "react";
 import { api, ApiError, ManagedBooking, WaitlistOffer as Offer } from "@/lib/api";
 import { formatPrice, formatTime, formatWhen, serviceName } from "@/lib/format";
+import { dict, errorText, Lang } from "@/lib/i18n";
 
-export default function WaitlistOffer({ token }: { token: string }) {
+export default function WaitlistOffer({ token, lang }: { token: string; lang: Lang }) {
+  const { offer: t, fields, manage } = dict(lang);
   const [offer, setOffer] = useState<Offer | null>(null);
   const [booked, setBooked] = useState<ManagedBooking | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<unknown>(null);
   const [gone, setGone] = useState(false);
   const [working, setWorking] = useState(false);
 
@@ -15,7 +17,7 @@ export default function WaitlistOffer({ token }: { token: string }) {
     api
       .offer(token)
       .then(setOffer)
-      .catch((e: ApiError) => (e.status === 404 ? setGone(true) : setError(e.message)));
+      .catch((e: ApiError) => (e.status === 404 ? setGone(true) : setError(e)));
   }, [token]);
 
   async function accept() {
@@ -26,7 +28,7 @@ export default function WaitlistOffer({ token }: { token: string }) {
     } catch (e) {
       // Rok je mogao da istekne dok je stranica bila otvorena.
       if (e instanceof ApiError && (e.status === 404 || e.status === 409)) setGone(true);
-      else setError(e instanceof ApiError ? e.message : "Došlo je do greške. Pokušajte ponovo.");
+      else setError(e);
     } finally {
       setWorking(false);
     }
@@ -35,33 +37,33 @@ export default function WaitlistOffer({ token }: { token: string }) {
   if (gone)
     return (
       <div className="panel">
-        <h1>Ponuda više ne važi</h1>
-        <p className="sub">Istekao je rok ili je termin već prihvaćen. Ako ste ga prihvatili, potvrda je u vašem mejlu.</p>
+        <h1>{t.gone}</h1>
+        <p className="sub">{t.goneText}</p>
       </div>
     );
 
   const shown = booked ?? offer;
   if (!shown)
-    return <div className="panel">{error ? <div className="notice error">{error}</div> : <p className="sub">Učitavanje…</p>}</div>;
+    return <div className="panel">{error ? <div className="notice error">{errorText(error, lang)}</div> : <p className="sub">{manage.loading}</p>}</div>;
 
   return (
     <div className="panel">
-      <h1>{booked ? "Termin je potvrđen" : "Oslobodio se termin"}</h1>
+      <h1>{booked ? t.confirmed : t.free}</h1>
       <p className="sub">
-        {booked ? "Potvrdu smo poslali na vaš email." : `Čuvamo ga za vas do ${formatTime(offer!.expires_at)}.`}
+        {booked ? t.mailed : t.heldUntil(formatTime(offer!.expires_at))}
       </p>
-      {error && <div className="notice error">{error}</div>}
+      {error ? <div className="notice error">{errorText(error, lang)}</div> : null}
 
       <dl className="detail">
-        <dt>Usluga</dt>
-        <dd>{serviceName(shown.service)}</dd>
-        <dt>Frizer</dt>
+        <dt>{fields.service}</dt>
+        <dd>{serviceName(shown.service, lang)}</dd>
+        <dt>{fields.barber}</dt>
         <dd>{shown.barber}</dd>
-        <dt>Termin</dt>
-        <dd>{formatWhen(shown.start_at)}</dd>
-        <dt>Cena</dt>
+        <dt>{fields.when}</dt>
+        <dd>{formatWhen(shown.start_at, lang)}</dd>
+        <dt>{fields.price}</dt>
         <dd>{formatPrice(shown.price_eur)}</dd>
-        <dt>Ime</dt>
+        <dt>{fields.name}</dt>
         <dd>{shown.customer_name}</dd>
       </dl>
 
@@ -69,12 +71,12 @@ export default function WaitlistOffer({ token }: { token: string }) {
         {booked ? (
           booked.manage_url && (
             <a className="btn" href={booked.manage_url}>
-              Upravljaj rezervacijom
+              {t.manage}
             </a>
           )
         ) : (
           <button className="btn gold" onClick={accept} disabled={working}>
-            Prihvatam termin
+            {t.accept}
           </button>
         )}
       </div>

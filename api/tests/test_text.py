@@ -64,3 +64,11 @@ def test_name_must_come_from_the_customer():
     assert not name_was_given("Jovan", ["jovan@test.local"])  # pogođeno iz adrese
     picks = ["Biram uslugu: Šišanje, frizer: Marko, kada: sutra.", "Biram frizera: Marko"]
     assert not name_was_given("Marko", picks)
+    english = [
+        "I choose service: Haircut, barber: Marko, when: today. Which times are free?",
+        "I choose barber: Marko",
+        "I choose slot: Marko, Friday 11 December at 12:15",
+    ]
+    assert not name_was_given("Marko", english)
+    assert is_agreement("Yes, I confirm. Name: Peter Smith, email: peter@test.local")
+    assert is_decline("No, never mind")

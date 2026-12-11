@@ -1,34 +1,18 @@
 "use client";
 
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
-import { api, ApiError, Barber, Booking, Card, Service } from "@/lib/api";
+import { api, Barber, Booking, Card, Service } from "@/lib/api";
 import { dayKey, formatDay, formatPrice, formatShortDay, formatTime, formatWhen, serviceName } from "@/lib/format";
+import { dict, errorText, Lang } from "@/lib/i18n";
 
 type Message = { role: "user" | "bot" | "error"; text: string; cards?: Card[] };
-// Vođeni izbor pre prve poruke agentu: bez `barber` se bira frizer, sa njim dan.
-type Picker = { service: Service; barbers: Barber[]; barber?: string };
+// Vođeni izbor pre prve poruke agentu: prvo frizer, pa dan. `barber: null` je "bilo koji".
+type Picker = { service: Service; barbers: Barber[]; barber?: Barber | null };
 
 export const SERVICE_EVENT = "thecut:service";
 const SESSION_KEY = "thecut.session";
 const MESSAGES_KEY = "thecut.messages";
-const GREETING = "Zdravo! Kako mogu da pomognem? Mogu da zakažem, pomerim ili otkažem termin.";
 const MAX_SLOT_CHIPS = 6;
-
-// Šta mušterija vidi dok agent koristi alat.
-const TOOL_STATUS: Record<string, string> = {
-  list_services: "Gledam ponudu usluga…",
-  list_employees: "Gledam ko radi tu uslugu…",
-  resolve_datetime: "Računam datum…",
-  find_available_slots: "Tražim slobodne termine…",
-  hold_slot: "Čuvam termin…",
-  confirm_booking: "Potvrđujem rezervaciju…",
-  request_verification: "Šaljem kod…",
-  verify_code: "Proveravam kod…",
-  get_booking: "Tražim rezervaciju…",
-  cancel_booking: "Otkazujem termin…",
-  reschedule_booking: "Pomeram termin…",
-  join_waitlist: "Upisujem na listu čekanja…",
-};
 
 function sessionId(): string {
   let id = sessionStorage.getItem(SESSION_KEY);
@@ -39,7 +23,8 @@ function sessionId(): string {
   return id;
 }
 
-export default function ChatWidget() {
+export default function ChatWidget({ lang }: { lang: Lang }) {
+  const t = dict(lang).chat;
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
@@ -98,20 +83,19 @@ export default function ChatWidget() {
           setDraft((d) => d + event.text);
         } else {
           setDraft("");
-          if (event.type === "status") setStatus(TOOL_STATUS[event.tool] ?? "");
+          if (event.type === "status") setStatus(event.tool); // naziv alata, prevodi se pri prikazu
         }
       });
       setMessages((m) => [...m, { role: "bot", text: response.reply, cards: response.cards }]);
     } catch (error) {
-      const message = error instanceof ApiError ? error.message : "Došlo je do greške. Pokušajte ponovo.";
-      setMessages((m) => [...m, { role: "error", text: message }]);
+      setMessages((m) => [...m, { role: "error", text: errorText(error, lang) }]);
     } finally {
       busy.current = false;
       setLoading(false);
       setDraft("");
       setStatus("");
     }
-  }, []);
+  }, [lang]);
 
   const startPicker = useCallback(async (service: Service) => {
     if (busy.current) return;
@@ -119,10 +103,9 @@ export default function ChatWidget() {
       const { barbers } = await api.barbers(service.id);
       setPicker({ service, barbers });
     } catch (error) {
-      const message = error instanceof ApiError ? error.message : "Došlo je do greške. Pokušajte ponovo.";
-      setMessages((m) => [...m, { role: "error", text: message }]);
+      setMessages((m) => [...m, { role: "error", text: errorText(error, lang) }]);
     }
-  }, []);
+  }, [lang]);
 
   // Dugmad "Rezerviši" sa ostatka sajta otvaraju izbor frizera za tu uslugu.
   useEffect(() => {
@@ -149,11 +132,11 @@ export default function ChatWidget() {
     <div className="chat-card" id="booking-chat">
       <div className="chat-head">
         <div className="bot-icon">✦</div>
-        <div>The Cut asistent</div>
+        <div>{t.title}</div>
       </div>
 
       <div className="chat-log" ref={log} aria-live="polite">
-        <div className="bubble bot">{GREETING}</div>
+        <div className="bubble bot">{t.greeting}</div>
         {messages.map((message, index) => (
           <div key={index} style={{ display: "contents" }}>
             <div className={`bubble ${message.role}`}>{message.text}</div>
@@ -161,6 +144,7 @@ export default function ChatWidget() {
               <CardView
                 key={cardIndex}
                 card={card}
+                lang={lang}
                 active={index === messages.length - 1 && !loading}
                 onSend={send}
               />
@@ -168,20 +152,20 @@ export default function ChatWidget() {
           </div>
         ))}
         {picker && !loading && (
-          <PickerCard picker={picker} onChange={setPicker} onSend={send} />
+          <PickerCard picker={picker} lang={lang} onChange={setPicker} onSend={send} />
         )}
         {loading && draft && <div className="bubble bot">{draft}</div>}
         {loading && !draft && (
           <>
-            <div className="bubble bot typing" aria-label="Asistent kuca">
+            <div className="bubble bot typing" aria-label={t.typing}>
               <i />
               <i />
               <i />
             </div>
-            {status ? (
-              <div className="typing-note">{status}</div>
+            {t.tools[status] ? (
+              <div className="typing-note">{t.tools[status]}</div>
             ) : (
-              slow && <div className="typing-note">Asistent radi na lokalnom modelu, odgovor može potrajati…</div>
+              slow && <div className="typing-note">{t.slow}</div>
             )}
           </>
         )}
@@ -191,7 +175,7 @@ export default function ChatWidget() {
         <div className="quick-actions">
           {services.map((service) => (
             <button key={service.id} type="button" onClick={() => startPicker(service)} disabled={loading}>
-              {serviceName(service.name)}
+              {serviceName(service.name, lang)}
             </button>
           ))}
         </div>
@@ -199,45 +183,46 @@ export default function ChatWidget() {
 
       <form className="chat-form" onSubmit={onSubmit}>
         <input
-          aria-label="Vaša poruka"
-          placeholder="Napišite poruku…"
+          aria-label={t.input}
+          placeholder={t.placeholder}
           value={input}
           maxLength={1000}
           onChange={(e) => setInput(e.target.value)}
           disabled={loading}
         />
-        <button className="send" aria-label="Pošalji poruku" disabled={loading || !input.trim()}>
+        <button className="send" aria-label={t.send} disabled={loading || !input.trim()}>
           ➤
         </button>
       </form>
       <div className="chat-note">
         {messages.length > 0 ? (
           <button type="button" className="chip" onClick={reset} disabled={loading}>
-            Novi razgovor
+            {t.reset}
           </button>
         ) : (
-          "Termin je potvrđen tek kada ga vi potvrdite u razgovoru."
+          t.note
         )}
       </div>
     </div>
   );
 }
 
-function CardView({ card, active, onSend }: { card: Card; active: boolean; onSend: (text: string) => void }) {
+function CardView({ card, lang, active, onSend }: { card: Card; lang: Lang; active: boolean; onSend: (text: string) => void }) {
+  const { chat: t, say } = dict(lang);
   switch (card.type) {
     case "services":
       return (
         <div className="card">
-          <h4>Usluge</h4>
+          <h4>{t.services}</h4>
           <div className="slot-list">
             {card.services.map((s) => (
               <button
                 key={s.id}
                 className="chip"
                 disabled={!active}
-                onClick={() => onSend(`Biram uslugu: ${serviceName(s.name)}`)}
+                onClick={() => onSend(say.service(serviceName(s.name, lang)))}
               >
-                {serviceName(s.name)} · {formatPrice(s.price_eur)}
+                {serviceName(s.name, lang)} · {formatPrice(s.price_eur)}
               </button>
             ))}
           </div>
@@ -246,25 +231,28 @@ function CardView({ card, active, onSend }: { card: Card; active: boolean; onSen
     case "barbers":
       return (
         <div className="card">
-          <h4>Frizeri</h4>
-          <BarberChips barbers={card.barbers} disabled={!active} onPick={(name) => onSend(`Biram frizera: ${name}`)} />
+          <h4>{t.barbers}</h4>
+          <BarberChips
+            barbers={card.barbers}
+            lang={lang}
+            disabled={!active}
+            onPick={(barber) => onSend(say.barber(barber?.name ?? say.anyBarber))}
+          />
         </div>
       );
     case "slots":
       return (
         <div className="card">
-          <h4>Slobodni termini</h4>
+          <h4>{t.slots}</h4>
           <div className="slot-list">
             {card.slots.slice(0, MAX_SLOT_CHIPS).map((slot) => (
               <button
                 key={`${slot.barber_id}-${slot.start_at}`}
                 className="chip"
                 disabled={!active}
-                onClick={() =>
-                  onSend(`Biram termin: ${slot.barber}, ${formatDay(slot.start_at)} u ${formatTime(slot.start_at)}`)
-                }
+                onClick={() => onSend(say.slot(slot.barber, formatDay(slot.start_at, lang), formatTime(slot.start_at)))}
               >
-                {formatShortDay(slot.start_at)} · {formatTime(slot.start_at)}
+                {formatShortDay(slot.start_at, lang)} · {formatTime(slot.start_at)}
                 <br />
                 {slot.barber}
               </button>
@@ -273,15 +261,15 @@ function CardView({ card, active, onSend }: { card: Card; active: boolean; onSen
         </div>
       );
     case "confirm":
-      return <ConfirmCard booking={card.booking} active={active} onSend={onSend} />;
+      return <ConfirmCard booking={card.booking} lang={lang} active={active} onSend={onSend} />;
     case "booked":
       return (
         <div className="card success">
-          <h4>Termin je zakazan</h4>
-          <BookingDetails booking={card.booking} withReference />
+          <h4>{t.booked}</h4>
+          <BookingDetails booking={card.booking} lang={lang} withReference />
           {card.manage_url && (
             <a className="link" href={card.manage_url}>
-              Otkaži ili pomeri termin
+              {t.manage}
             </a>
           )}
         </div>
@@ -289,36 +277,39 @@ function CardView({ card, active, onSend }: { card: Card; active: boolean; onSen
     case "cancelled":
       return (
         <div className="card">
-          <h4>Termin je otkazan</h4>
-          <BookingDetails booking={card.booking} withReference />
+          <h4>{t.cancelled}</h4>
+          <BookingDetails booking={card.booking} lang={lang} withReference />
         </div>
       );
   }
 }
 
-const ANY_BARBER = "bilo koji";
+type BarberChipsProps = { barbers: Barber[]; lang: Lang; disabled?: boolean; onPick: (barber: Barber | null) => void };
 
-function BarberChips({ barbers, disabled, onPick }: { barbers: Barber[]; disabled?: boolean; onPick: (name: string) => void }) {
+function BarberChips({ barbers, lang, disabled, onPick }: BarberChipsProps) {
   return (
     <div className="slot-list">
       {barbers.map((b) => (
-        <button key={b.id} type="button" className="chip" disabled={disabled} onClick={() => onPick(b.name)}>
+        <button key={b.id} type="button" className="chip" disabled={disabled} onClick={() => onPick(b)}>
           {b.name}
         </button>
       ))}
-      <button type="button" className="chip" disabled={disabled} onClick={() => onPick(ANY_BARBER)}>
-        Bilo koji
+      <button type="button" className="chip" disabled={disabled} onClick={() => onPick(null)}>
+        {dict(lang).chat.anyBarber}
       </button>
     </div>
   );
 }
 
+type PickerProps = { picker: Picker; lang: Lang; onChange: (picker: Picker | null) => void; onSend: (text: string) => void };
+
 // Usluga, frizer i dan se biraju bez modela; agent dobija sve u jednoj poruci.
-function PickerCard({ picker, onChange, onSend }: { picker: Picker; onChange: (picker: Picker | null) => void; onSend: (text: string) => void }) {
+function PickerCard({ picker, lang, onChange, onSend }: PickerProps) {
+  const { chat: t, say } = dict(lang);
   const [date, setDate] = useState("");
-  const service = serviceName(picker.service.name);
-  const ask = (when: string) =>
-    onSend(`Biram uslugu: ${service}, frizer: ${picker.barber}, kada: ${when}. Koji termini su slobodni?`);
+  const service = serviceName(picker.service.name, lang);
+  const chosen = picker.barber !== undefined;
+  const ask = (when: string) => onSend(say.search(service, picker.barber?.name ?? say.anyBarber, when));
 
   const onDate = (event: FormEvent) => {
     event.preventDefault();
@@ -329,62 +320,60 @@ function PickerCard({ picker, onChange, onSend }: { picker: Picker; onChange: (p
   return (
     <div className="card">
       <h4>
-        {service}: {picker.barber ? "izaberite dan" : "izaberite frizera"}
+        {service}: {chosen ? t.pickDay : t.pickBarber}
       </h4>
-      {!picker.barber ? (
-        <BarberChips barbers={picker.barbers} onPick={(barber) => onChange({ ...picker, barber })} />
+      {!chosen ? (
+        <BarberChips barbers={picker.barbers} lang={lang} onPick={(barber) => onChange({ ...picker, barber })} />
       ) : (
         <>
           <div className="slot-list">
-            <button type="button" className="chip" onClick={() => ask("danas")}>
-              Danas
+            <button type="button" className="chip" onClick={() => ask(say.today)}>
+              {t.today}
             </button>
-            <button type="button" className="chip" onClick={() => ask("sutra")}>
-              Sutra
+            <button type="button" className="chip" onClick={() => ask(say.tomorrow)}>
+              {t.tomorrow}
             </button>
           </div>
           <form className="card-date" onSubmit={onDate}>
             <input
-              aria-label="Drugi datum"
+              aria-label={t.otherDate}
               type="date"
               required
               min={dayKey(new Date().toISOString())}
               value={date}
               onChange={(e) => setDate(e.target.value)}
             />
-            <button className="chip">Prikaži termine</button>
+            <button className="chip">{t.showSlots}</button>
           </form>
         </>
       )}
       <button type="button" className="card-cancel" onClick={() => onChange(null)}>
-        Odustani
+        {t.giveUp}
       </button>
     </div>
   );
 }
 
 // Podaci idu uz "Da" u jednoj poruci, pa agent ne mora da ih traži posebno.
-function ConfirmCard({ booking, active, onSend }: { booking: Booking; active: boolean; onSend: (text: string) => void }) {
+function ConfirmCard({ booking, lang, active, onSend }: { booking: Booking; lang: Lang; active: boolean; onSend: (text: string) => void }) {
+  const { chat: t, say } = dict(lang);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
 
   const onSubmit = (event: FormEvent) => {
     event.preventDefault();
-    const details = [`Ime: ${name.trim()}`];
-    if (email.trim()) details.push(`email: ${email.trim()}`);
-    if (phone.trim()) details.push(`telefon: ${phone.trim()}`);
-    onSend(`Da, potvrđujem. ${details.join(", ")}`);
+    onSend(say.confirm(name.trim(), email.trim(), phone.trim()));
   };
 
   return (
     <form className="card" onSubmit={onSubmit}>
-      <h4>Potvrdite termin</h4>
-      <BookingDetails booking={booking} />
+      <h4>{t.confirmTitle}</h4>
+      <BookingDetails booking={booking} lang={lang} />
       <div className="card-fields">
         <input
-          aria-label="Ime i prezime"
-          placeholder="Ime i prezime"
+          aria-label={t.fullName}
+          placeholder={t.fullName}
           autoComplete="name"
           required
           pattern=".*\S.*"
@@ -394,8 +383,8 @@ function ConfirmCard({ booking, active, onSend }: { booking: Booking; active: bo
           disabled={!active}
         />
         <input
-          aria-label="Email"
-          placeholder="Email"
+          aria-label={t.email}
+          placeholder={t.email}
           type="email"
           autoComplete="email"
           required={!phone.trim()}
@@ -406,8 +395,8 @@ function ConfirmCard({ booking, active, onSend }: { booking: Booking; active: bo
           disabled={!active}
         />
         <input
-          aria-label="Telefon"
-          placeholder="ili telefon"
+          aria-label={t.phone}
+          placeholder={t.orPhone}
           type="tel"
           autoComplete="tel"
           maxLength={30}
@@ -418,30 +407,31 @@ function ConfirmCard({ booking, active, onSend }: { booking: Booking; active: bo
       </div>
       <div className="card-actions">
         <button className="primary" disabled={!active}>
-          Potvrdi termin
+          {t.confirm}
         </button>
-        <button type="button" className="chip" disabled={!active} onClick={() => onSend("Ne, odustajem")}>
-          Odustani
+        <button type="button" className="chip" disabled={!active} onClick={() => onSend(say.decline)}>
+          {t.giveUp}
         </button>
       </div>
     </form>
   );
 }
 
-function BookingDetails({ booking, withReference }: { booking: Booking; withReference?: boolean }) {
+function BookingDetails({ booking, lang, withReference }: { booking: Booking; lang: Lang; withReference?: boolean }) {
+  const t = dict(lang).fields;
   return (
     <dl>
-      <dt>Usluga</dt>
-      <dd>{serviceName(booking.service)}</dd>
-      <dt>Frizer</dt>
+      <dt>{t.service}</dt>
+      <dd>{serviceName(booking.service, lang)}</dd>
+      <dt>{t.barber}</dt>
       <dd>{booking.barber}</dd>
-      <dt>Termin</dt>
-      <dd>{formatWhen(booking.start_at)}</dd>
-      <dt>Cena</dt>
+      <dt>{t.when}</dt>
+      <dd>{formatWhen(booking.start_at, lang)}</dd>
+      <dt>{t.price}</dt>
       <dd>{formatPrice(booking.price_eur)}</dd>
       {withReference && (
         <>
-          <dt>Referenca</dt>
+          <dt>{t.reference}</dt>
           <dd>{booking.booking_reference}</dd>
         </>
       )}

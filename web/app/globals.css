@@ -34,6 +34,10 @@ nav.main { display: flex; gap: 30px; color: #dedbd7; font-size: 0.92rem; }
 nav.main a:hover { color: var(--gold-light); }
 .outline-btn { border: 1px solid #777; color: white; background: transparent; border-radius: 999px; padding: 12px 20px; cursor: pointer; }
 .outline-btn:hover { border-color: var(--gold); color: var(--gold-light); }
+.header-actions { display: flex; align-items: center; gap: 12px; }
+.lang-switch { display: flex; gap: 2px; font-size: 0.8rem; }
+.lang-switch button { background: transparent; border: 0; border-radius: 999px; color: #aaa6a1; cursor: pointer; padding: 6px 8px; }
+.lang-switch button[aria-pressed="true"] { color: var(--gold-light); font-weight: 800; }
 .hero { min-height: 510px; display: grid; grid-template-columns: 1.05fr 0.95fr; align-items: center; gap: 48px; padding: 50px 0 75px; }
 .eyebrow { color: var(--gold-light); text-transform: uppercase; letter-spacing: 0.16em; font-size: 0.78rem; font-weight: 700; }
 h1.title { font-size: clamp(3rem, 6.5vw, 5.6rem); line-height: 0.99; letter-spacing: -0.065em; margin: 18px 0 22px; }

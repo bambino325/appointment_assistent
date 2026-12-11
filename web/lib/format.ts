@@ -1,28 +1,21 @@
+import type { Lang } from "@/lib/i18n";
+
 const TIME_ZONE = "Europe/Belgrade"; // vreme salona, bez obzira na zonu pregledača
 
-const dayFormat = new Intl.DateTimeFormat("sr-Latn-RS", {
-  weekday: "long",
-  day: "numeric",
-  month: "long",
-  timeZone: TIME_ZONE,
-});
-const shortDayFormat = new Intl.DateTimeFormat("sr-Latn-RS", {
-  weekday: "short",
-  day: "numeric",
-  month: "short",
-  timeZone: TIME_ZONE,
-});
-const timeFormat = new Intl.DateTimeFormat("sr-Latn-RS", {
-  hour: "2-digit",
-  minute: "2-digit",
-  hour12: false,
-  timeZone: TIME_ZONE,
+const formatters = (options: Intl.DateTimeFormatOptions): Record<Lang, Intl.DateTimeFormat> => ({
+  sr: new Intl.DateTimeFormat("sr-Latn-RS", { ...options, timeZone: TIME_ZONE }),
+  en: new Intl.DateTimeFormat("en-GB", { ...options, timeZone: TIME_ZONE }),
 });
 
-export const formatDay = (iso: string) => dayFormat.format(new Date(iso));
-export const formatShortDay = (iso: string) => shortDayFormat.format(new Date(iso));
-export const formatTime = (iso: string) => timeFormat.format(new Date(iso));
-export const formatWhen = (iso: string) => `${formatDay(iso)} u ${formatTime(iso)}`;
+const dayFormat = formatters({ weekday: "long", day: "numeric", month: "long" });
+const shortDayFormat = formatters({ weekday: "short", day: "numeric", month: "short" });
+const timeFormat = formatters({ hour: "2-digit", minute: "2-digit", hour12: false });
+
+export const formatDay = (iso: string, lang: Lang = "sr") => dayFormat[lang].format(new Date(iso));
+export const formatShortDay = (iso: string, lang: Lang = "sr") => shortDayFormat[lang].format(new Date(iso));
+export const formatTime = (iso: string) => timeFormat.sr.format(new Date(iso));
+export const formatWhen = (iso: string, lang: Lang = "sr") =>
+  `${formatDay(iso, lang)} ${lang === "en" ? "at" : "u"} ${formatTime(iso)}`;
 
 // Dan u salonu kao ključ za grupisanje (YYYY-MM-DD).
 export const dayKey = (iso: string) =>
@@ -30,13 +23,14 @@ export const dayKey = (iso: string) =>
 
 export const formatPrice = (eur: number) => `€${Number.isInteger(eur) ? eur : eur.toFixed(2)}`;
 
-// Seed usluge imaju engleske nazive; sajt je na srpskom. Nepoznat naziv ostaje kakav jeste.
-const SERVICE_LABELS: Record<string, { name: string; photo: string }> = {
-  Haircut: { name: "Šišanje", photo: "Klasično šišanje" },
-  "Beard Trim": { name: "Brada", photo: "Oblikovanje brade" },
-  "Haircut + Beard": { name: "Šišanje + brada", photo: "Kompletan izgled" },
+// Seed usluge imaju engleske nazive. Nepoznat naziv ostaje kakav jeste.
+const SERVICE_LABELS: Record<string, { name: string; photo: string; photoEn: string }> = {
+  Haircut: { name: "Šišanje", photo: "Klasično šišanje", photoEn: "Classic haircut" },
+  "Beard Trim": { name: "Brada", photo: "Oblikovanje brade", photoEn: "Beard shaping" },
+  "Haircut + Beard": { name: "Šišanje + brada", photo: "Kompletan izgled", photoEn: "The full look" },
 };
 
-export const serviceName = (name: string | null) =>
-  (name && SERVICE_LABELS[name]?.name) || name || "";
-export const servicePhoto = (name: string) => SERVICE_LABELS[name]?.photo ?? name;
+export const serviceName = (name: string | null, lang: Lang = "sr") =>
+  (lang === "sr" && name && SERVICE_LABELS[name]?.name) || name || "";
+export const servicePhoto = (name: string, lang: Lang = "sr") =>
+  SERVICE_LABELS[name]?.[lang === "en" ? "photoEn" : "photo"] ?? name;

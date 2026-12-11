@@ -12,8 +12,11 @@ from app.core.text import fold
 
 _EMAIL_RE = re.compile(r"[^\s@,;:]+@[^\s@,;:]+")
 
-# Počeci poruka koje šalju dugmad za izbor (web/components/ChatWidget.tsx).
-BUTTON_PREFIXES = ("Biram termin:", "Biram uslugu:", "Biram frizera:")
+# Počeci poruka koje šalju dugmad za izbor (rečnik `say` u web/lib/i18n.ts).
+BUTTON_PREFIXES = (
+    "Biram termin:", "Biram uslugu:", "Biram frizera:",
+    "I choose slot:", "I choose service:", "I choose barber:",
+)  # fmt: skip
 
 _DECLINE_WORDS = {
     "ne", "nemoj", "necu", "nikako", "odustajem", "odustani", "odustao", "odustala",
