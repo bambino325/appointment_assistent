@@ -1,5 +1,7 @@
 # The Cut
 
+[![CI](https://github.com/bambino325/appointment_assistent/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/bambino325/appointment_assistent/actions/workflows/ci.yml)
+
 **An AI assistant that books barbershop appointments.** A customer chats with the assistant on the website (Serbian or English). The assistant finds a free slot and books it. The language model runs locally (Ollama) or through any OpenAI-compatible API, and no paid service is required.
 
 ## Features
