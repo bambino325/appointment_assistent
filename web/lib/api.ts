@@ -34,6 +34,13 @@ export type Card =
 
 export type ChatResponse = { reply: string; cards: Card[] };
 
+// Napredak jednog kruga: koji alat agent koristi i tekst koji pristiže.
+export type ChatProgress = { type: "status"; tool: string } | { type: "delta"; text: string } | { type: "reset" };
+type ChatEvent =
+  | ChatProgress
+  | ({ type: "done" } & ChatResponse)
+  | { type: "error"; status: number; detail: string };
+
 export type ManagedBooking = Booking & {
   customer_name: string | null;
   can_change: boolean;
@@ -53,6 +60,12 @@ export class ApiError extends Error {
 }
 
 export async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await send(path, init);
+  if (response.status === 204) return undefined as T;
+  return response.json() as Promise<T>;
+}
+
+async function send(path: string, init?: RequestInit): Promise<Response> {
   let response: Response;
   try {
     response = await fetch(`${API_URL}${path}`, {
@@ -74,19 +87,43 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
     }
     throw new ApiError(response.status, detail);
   }
-  if (response.status === 204) return undefined as T;
-  return response.json() as Promise<T>;
+  return response;
+}
+
+// NDJSON: jedan događaj po liniji, a poslednji je `done` ili `error`.
+async function chatStream(
+  sessionId: string,
+  message: string,
+  onProgress: (event: ChatProgress) => void,
+): Promise<ChatResponse> {
+  const response = await send("/chat/stream", {
+    method: "POST",
+    body: JSON.stringify({ session_id: sessionId, message }),
+  });
+  const reader = response.body!.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  for (;;) {
+    const { done, value } = await reader.read().catch(() => ({ done: true, value: undefined }));
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    const lines = buffer.split("\n");
+    buffer = lines.pop()!;
+    for (const line of lines) {
+      const event = JSON.parse(line) as ChatEvent;
+      if (event.type === "done") return event;
+      if (event.type === "error") throw new ApiError(event.status, event.detail);
+      onProgress(event);
+    }
+  }
+  throw new ApiError(0, "Veza je prekinuta pre kraja odgovora. Pokušajte ponovo.");
 }
 
 export const api = {
   services: () => request<{ services: Service[] }>("/services", { cache: "no-store" }),
   barbers: (serviceId: number) =>
     request<{ barbers: Barber[] }>(`/services/${serviceId}/barbers`, { cache: "no-store" }),
-  chat: (sessionId: string, message: string) =>
-    request<ChatResponse>("/chat", {
-      method: "POST",
-      body: JSON.stringify({ session_id: sessionId, message }),
-    }),
+  chat: chatStream,
   offer: (token: string) => request<WaitlistOffer>(`/waitlist/${encodeURIComponent(token)}`),
   acceptOffer: (token: string) =>
     request<ManagedBooking>(`/waitlist/${encodeURIComponent(token)}/accept`, { method: "POST" }),

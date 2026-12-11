@@ -14,6 +14,22 @@ const MESSAGES_KEY = "thecut.messages";
 const GREETING = "Zdravo! Kako mogu da pomognem? Mogu da zakažem, pomerim ili otkažem termin.";
 const MAX_SLOT_CHIPS = 6;
 
+// Šta mušterija vidi dok agent koristi alat.
+const TOOL_STATUS: Record<string, string> = {
+  list_services: "Gledam ponudu usluga…",
+  list_employees: "Gledam ko radi tu uslugu…",
+  resolve_datetime: "Računam datum…",
+  find_available_slots: "Tražim slobodne termine…",
+  hold_slot: "Čuvam termin…",
+  confirm_booking: "Potvrđujem rezervaciju…",
+  request_verification: "Šaljem kod…",
+  verify_code: "Proveravam kod…",
+  get_booking: "Tražim rezervaciju…",
+  cancel_booking: "Otkazujem termin…",
+  reschedule_booking: "Pomeram termin…",
+  join_waitlist: "Upisujem na listu čekanja…",
+};
+
 function sessionId(): string {
   let id = sessionStorage.getItem(SESSION_KEY);
   if (!id) {
@@ -28,6 +44,8 @@ export default function ChatWidget() {
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
   const [slow, setSlow] = useState(false);
+  const [draft, setDraft] = useState(""); // odgovor dok pristiže
+  const [status, setStatus] = useState("");
   const [services, setServices] = useState<Service[]>([]);
   const [picker, setPicker] = useState<Picker | null>(null);
   const busy = useRef(false);
@@ -50,6 +68,11 @@ export default function ChatWidget() {
     log.current?.scrollTo({ top: log.current.scrollHeight, behavior: "smooth" });
   }, [messages, loading, picker]);
 
+  // Dok tekst pristiže skroluje se bez animacije, inače se animacije sustižu.
+  useEffect(() => {
+    log.current?.scrollTo({ top: log.current.scrollHeight });
+  }, [draft, status]);
+
   // Bez liste usluga nema dugmadi, ali kucanje radi.
   useEffect(() => {
     api.services().then((r) => setServices(r.services)).catch(() => {});
@@ -69,7 +92,15 @@ export default function ChatWidget() {
     setPicker(null);
     setMessages((m) => [...m, { role: "user", text }]);
     try {
-      const response = await api.chat(sessionId(), text);
+      const response = await api.chat(sessionId(), text, (event) => {
+        if (event.type === "delta") {
+          setStatus("");
+          setDraft((d) => d + event.text);
+        } else {
+          setDraft("");
+          if (event.type === "status") setStatus(TOOL_STATUS[event.tool] ?? "");
+        }
+      });
       setMessages((m) => [...m, { role: "bot", text: response.reply, cards: response.cards }]);
     } catch (error) {
       const message = error instanceof ApiError ? error.message : "Došlo je do greške. Pokušajte ponovo.";
@@ -77,6 +108,8 @@ export default function ChatWidget() {
     } finally {
       busy.current = false;
       setLoading(false);
+      setDraft("");
+      setStatus("");
     }
   }, []);
 
@@ -137,14 +170,19 @@ export default function ChatWidget() {
         {picker && !loading && (
           <PickerCard picker={picker} onChange={setPicker} onSend={send} />
         )}
-        {loading && (
+        {loading && draft && <div className="bubble bot">{draft}</div>}
+        {loading && !draft && (
           <>
             <div className="bubble bot typing" aria-label="Asistent kuca">
               <i />
               <i />
               <i />
             </div>
-            {slow && <div className="typing-note">Asistent radi na lokalnom modelu, odgovor može potrajati…</div>}
+            {status ? (
+              <div className="typing-note">{status}</div>
+            ) : (
+              slow && <div className="typing-note">Asistent radi na lokalnom modelu, odgovor može potrajati…</div>
+            )}
           </>
         )}
       </div>

@@ -134,12 +134,48 @@ def test_chat_reports_llm_outage_as_503(make_client, world):
     from app.agent.llm import LLMError
 
     class Down:
-        async def chat(self, messages, tools):
+        async def chat(self, messages, tools, on_text=None):
             raise LLMError("ollama nije pokrenut")
 
-    response = post_chat(make_client(Down()), "hi")
+    client = make_client(Down())
+    response = post_chat(client, "hi")
 
     assert response.status_code == 503 and "nije dostupan" in response.json()["detail"]
+    # Isto u strimu, i sesija posle greške nije ostala zauzeta.
+    for _ in range(2):
+        (event,) = stream_events(client, "hi")
+        assert event["type"] == "error" and event["status"] == 503
+
+
+def stream_events(client, text, session=SESSION):
+    response = client.post("/chat/stream", json={"session_id": session, "message": text})
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("application/x-ndjson")
+    return [json.loads(line) for line in response.text.splitlines()]
+
+
+def test_chat_stream_sends_progress_then_reply_with_cards(make_client, world):
+    service, _ = world
+    llm = ScriptedLLM(
+        call("find_available_slots", service_id=service.id, date_from=MONDAY.isoformat(), limit=2),
+        say("Imam dva termina."),
+    )
+
+    events = stream_events(make_client(llm), "Šišanje sutra")
+
+    assert [e["type"] for e in events] == ["status", "delta", "delta", "done"]
+    assert events[0]["tool"] == "find_available_slots"
+    assert events[1]["text"] + events[2]["text"] == events[-1]["reply"] == "Imam dva termina."
+    assert [c["type"] for c in events[-1]["cards"]] == ["slots"]
+
+
+def test_chat_stream_shares_the_rate_limit(make_client, world):
+    client = make_client(ScriptedLLM(*[say("ok")] * 3), limit=1)
+    stream_events(client, "hi")
+
+    response = client.post("/chat/stream", json={"session_id": SESSION, "message": "hi"})
+
+    assert response.status_code == 429
 
 
 # ---------- kartice ----------

@@ -52,6 +52,10 @@ NAME_NOT_GIVEN_ERROR = (
 FALLBACK_REPLY = "Izvinite, došlo je do greške. Možete li da ponovite? / Sorry, something went wrong. Could you repeat that?"
 MAX_TOOL_RESULT_CHARS = 6000
 
+# Događaji tokom kruga, za kanale koji prikazuju napredak: {"type": "delta", "text"},
+# {"type": "status", "tool"} i {"type": "reset"} (do tada primljen tekst nije odgovor).
+EventCallback = Callable[[dict[str, Any]], None]
+
 
 @dataclass
 class ToolEvent:
@@ -91,6 +95,7 @@ class Orchestrator:
         conversation_id: int | None = None,
         channel: str = "web",
         external_id: str | None = None,
+        on_event: EventCallback | None = None,
     ) -> TurnResult:
         conversation_id, history = self._open_conversation(conversation_id, channel, external_id)
         # Ćirilica se odmah prevodi u latinicu: model, parser datuma i baza vide samo latinicu.
@@ -106,7 +111,7 @@ class Orchestrator:
             for _ in range(self.max_steps):
                 context = [{"role": "system", "content": self._system_prompt()}]
                 context += self._trim(full)
-                reply = await self.llm.chat(context, tools)
+                reply, streamed = await self._ask(context, tools, on_event)
 
                 assistant = _assistant_message(reply)
                 self._save(conversation_id, assistant)
@@ -115,7 +120,11 @@ class Orchestrator:
                     text = cyrillic_to_latin(reply.content) if reply.content else FALLBACK_REPLY
                     return TurnResult(conversation_id, text, events)
 
+                if on_event and streamed:
+                    on_event({"type": "reset"})
                 for call in reply.tool_calls:
+                    if on_event:
+                        on_event({"type": "status", "tool": call.name})
                     event = await self._execute(client, call, full, turn_start)
                     events.append(event)
                     tool_message = {
@@ -128,6 +137,24 @@ class Orchestrator:
 
         log.warning("Dostignut limit od %s koraka u razgovoru %s", self.max_steps, conversation_id)
         return TurnResult(conversation_id, FALLBACK_REPLY, events)
+
+    async def _ask(
+        self,
+        context: list[dict[str, Any]],
+        tools: list[dict[str, Any]],
+        on_event: EventCallback | None,
+    ) -> tuple[LLMReply, bool]:
+        """Jedan poziv modela; drugi element kaže da li je deo teksta već prosleđen kanalu."""
+        if on_event is None:
+            return await self.llm.chat(context, tools), False
+        sent: list[str] = []
+
+        def forward(delta: str) -> None:
+            sent.append(delta)
+            on_event({"type": "delta", "text": cyrillic_to_latin(delta)})
+
+        reply = await self.llm.chat(context, tools, on_text=forward)
+        return reply, bool(sent)
 
     # ---------- alati ----------
 

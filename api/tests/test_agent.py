@@ -22,10 +22,16 @@ class ScriptedLLM:
         self.replies = list(replies)
         self.seen: list[list[dict]] = []
 
-    async def chat(self, messages, tools):
+    async def chat(self, messages, tools, on_text=None):
         self.seen.append(json.loads(json.dumps(messages)))
         assert tools, "alati moraju da stignu do modela"
-        return self.replies.pop(0) if self.replies else LLMReply("(kraj skripte)")
+        reply = self.replies.pop(0) if self.replies else LLMReply("(kraj skripte)")
+        if on_text and reply.content:  # kao strim: tekst stiže u dva dela
+            half = len(reply.content) // 2
+            for part in (reply.content[:half], reply.content[half:]):
+                if part:
+                    on_text(part)
+        return reply
 
 
 def say(text):
@@ -315,3 +321,71 @@ def test_openai_client_request_and_errors():
     assert seen["auth"] == "Bearer key"
     with pytest.raises(LLMError):
         asyncio.run(OpenAICompatClient("http://llm/v1", "broken", http=http).chat([], []))
+
+
+def test_turn_reports_progress_events(session_factory, world):
+    llm = ScriptedLLM(
+        # Model prvo nešto napiše pa pozove alat: taj tekst nije odgovor.
+        LLMReply("Proveravam.", [ToolCall("c1", "list_services", "{}")]),
+        say("Шишање"),
+    )
+    seen: list[dict] = []
+
+    result = turn(make_agent(session_factory, llm), "usluge?", on_event=seen.append)
+
+    assert [e["type"] for e in seen] == ["delta", "delta", "reset", "status", "delta", "delta"]
+    assert seen[3] == {"type": "status", "tool": "list_services"}
+    assert "".join(e["text"] for e in seen[4:]) == "Šišanje" == result.reply
+
+
+def sse(*chunks, done=True):
+    lines = [f"data: {json.dumps(c)}" for c in chunks] + (["data: [DONE]"] if done else [])
+    return "\n\n".join(lines) + "\n\n"
+
+
+def delta(finish=None, **fields):
+    return {"choices": [{"delta": fields, "finish_reason": finish}]}
+
+
+def stream_chat(body: str):
+    seen = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["body"] = json.loads(request.content)
+        return httpx.Response(200, text=body)
+
+    http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    parts: list[str] = []
+    reply = asyncio.run(OpenAICompatClient("http://llm/v1", "m", http=http).chat([], [], parts.append))
+    assert seen["body"]["stream"] is True
+    return reply, parts
+
+
+def test_streamed_text_arrives_in_parts_without_thinking():
+    chunks = [delta(content=c) for c in ("<thi", "nk>hmm</th", "ink>\n", "Zdra", "vo <", "3")]
+
+    reply, parts = stream_chat(sse(*chunks, delta(finish="stop")))
+
+    assert reply == LLMReply("Zdravo <3", [])
+    assert parts == ["Zdra", "vo ", "<3"]
+
+
+def test_streamed_tool_calls_are_assembled():
+    first = {"index": 0, "id": "a", "function": {"name": "list_employees", "arguments": '{"service'}}
+    rest = {"index": 0, "function": {"arguments": '_id": 1}'}}
+    # Drugi poziv sa istim `index`, ali drugim id-jem (neki serveri tako šalju).
+    other = {"index": 0, "id": "b", "function": {"name": "list_services", "arguments": "{}"}}
+
+    reply, parts = stream_chat(sse(*[delta(tool_calls=[c]) for c in (first, rest, other)], delta(finish="tool_calls")))
+
+    assert reply.tool_calls == [
+        ToolCall("a", "list_employees", '{"service_id": 1}'),
+        ToolCall("b", "list_services", "{}"),
+    ]
+    assert parts == []
+
+
+@pytest.mark.parametrize("body", [sse(delta(content="Zdra"), done=False), sse({"error": "nema memorije"})])
+def test_broken_stream_is_an_llm_error(body):
+    with pytest.raises(LLMError):
+        stream_chat(body)
