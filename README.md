@@ -86,7 +86,7 @@ uv run pytest                                     # 247 testova, traži pokrenut
 uv run python -m evals.run --model qwen3.5:4b     # razgovori sa pravim modelom (spor na CPU-u)
 ```
 
-Testovi pokrivaju radno vreme i pauze, buffer između termina, prelazak na zimsko računanje vremena, istovremene pokušaje rezervacije istog termina, otkazivanje i pomeranje, listu čekanja, podsetnike i panel. Eval skup (`api/evals/`) proverava da agent poziva prave alate i da nikad ne rezerviše bez potvrde. Rezultati po modelu su u `api/evals/results/`.
+Testovi pokrivaju radno vreme i pauze, buffer između termina, prelazak na zimsko računanje vremena, istovremene pokušaje rezervacije istog termina, otkazivanje i pomeranje, listu čekanja, podsetnike i panel. Eval skup (`api/evals/`, 22 scenarija na srpskom i engleskom) proverava da agent poziva prave alate i da nikad ne rezerviše bez potvrde. Poslednji rezultat: **`qwen3.5:4b` prošao 22/22** (rezervacije, upravljanje rezervacijom, bezbednost, napadi tipa „prikaži sve rezervacije“). Rezultati se čuvaju lokalno u `api/evals/results/` (nije u repou).
 
 ## Struktura
 
